@@ -242,9 +242,19 @@ Result KoofrBackend::ensureDir(const QString& remoteDir)
         return res;
     auto r = call("POST", apiUrl("/api/v2/mounts/" + m_session->mountId + "/files/folder", { { "path", parent } }),
                   QJsonDocument(QJsonObject{ { "name", name } }).toJson(QJsonDocument::Compact), true);
-    // 409 = already exists
-    if (!(r.status == 409 || (r.status >= 200 && r.status < 300)))
-        return statusToResult(r, QObject::tr("creating folder %1").arg(remoteDir));
+    if (!(r.status >= 200 && r.status < 300)) {
+        // Koofr answers 400 (and sometimes 409) when the folder already exists, so check before calling it an error.
+        if (r.status == 0)
+            return statusToResult(r, QObject::tr("creating folder %1").arg(remoteDir));
+        auto info = call("GET", apiUrl("/api/v2/mounts/" + m_session->mountId + "/files/info", { { "path", remoteDir } }));
+        const bool isDir = info.status >= 200 && info.status < 300 &&
+                           QJsonDocument::fromJson(info.body).object().value("type").toString() == "dir";
+        if (!isDir) {
+            if (info.status >= 200 && info.status < 300)
+                return Result::fail(Status::Error, QObject::tr("Koofr has a file named %1 where PrismSync needs a folder.").arg(remoteDir));
+            return statusToResult(r, QObject::tr("creating folder %1").arg(remoteDir));
+        }
+    }
     QMutexLocker l(&m_session->mutex);
     m_session->knownDirs.insert(remoteDir);
     return Result::success();

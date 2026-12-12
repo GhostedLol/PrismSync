@@ -472,6 +472,20 @@ class SyncCoreTest : public QObject {
         r = engB.sync(cb);
         QVERIFY2(r.ok(), qPrintable(r.error));
         QCOMPARE(readFile(bDir.path() + "/.minecraft/config/x.toml"), QByteArray(300000, 'q'));
+
+        // a new session (another PC, or the app restarted) must accept folders that already exist,
+        // at the root and nested, as Koofr answers HTTP 400 when asked to create them again
+        KoofrBackend again(cfg);
+        auto c = again.connect();
+        QVERIFY2(c.ok(), qPrintable(c.error));
+        QVERIFY(again.put("a/b/d.json", "nested").ok());
+        KoofrBackend::Config nestedCfg{ url, "test@example.com", "app-pass", "Games/PrismSync" };
+        for (int i = 0; i < 2; ++i) {
+            KoofrBackend nested(nestedCfg);
+            c = nested.connect();
+            QVERIFY2(c.ok(), qPrintable(c.error));
+            QVERIFY(nested.put("x/y.json", "1").ok());
+        }
     }
 
     // Runs against a WebDAV test server when PRISMSYNC_TEST_WEBDAV_URL is set.

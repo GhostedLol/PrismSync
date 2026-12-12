@@ -21,7 +21,7 @@
 namespace SyncSecrets {
 
 namespace {
-QString serviceName() { return BuildConfig.LAUNCHER_NAME + " Sync"; }
+[[maybe_unused]] QString serviceName() { return BuildConfig.LAUNCHER_NAME + " Sync"; }
 
 #if !defined(Q_OS_WIN)
 // Fallback store: data folder, readable by this user only.

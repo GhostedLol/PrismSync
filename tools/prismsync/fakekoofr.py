@@ -59,7 +59,8 @@ class H(BaseHTTPRequestHandler):
             d = json.loads(self.body()); par = q["path"]
             if par not in DIRS: return self.send(404, {"error": "parent"})
             p = (par.rstrip("/") + "/" + d["name"])
-            if p in DIRS or p in FILES: return self.send(409, {"error": "exists"})
+            # real Koofr answers 400 when the folder already exists
+            if p in DIRS or p in FILES: return self.send(400, {"error": {"code": "BadRequest", "message": "Folder already exists"}})
             DIRS.add(p); return self.send(200, {})
         if path.endswith("/files/put"):
             d = q["path"]
