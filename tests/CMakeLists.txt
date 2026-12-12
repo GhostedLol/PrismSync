@@ -26,6 +26,7 @@ set(TEST_SOURCES
     CatPack_test.cpp
     XmlLogs_test.cpp
     Commandline_test.cpp
+    SyncCore_test.cpp
 )
 
 # NOTE(@getchoo): Very funny way of aliasing the Qt generated `main` test functions to respective filenames
@@ -38,7 +39,7 @@ endforeach()
 
 create_test_sourcelist(DRIVER_SOURCES LauncherTests.cpp ${TEST_SOURCES})
 add_executable(LauncherTests ${DRIVER_SOURCES})
-target_link_libraries(LauncherTests PRIVATE Launcher_logic Qt${QT_VERSION_MAJOR}::Test)
+target_link_libraries(LauncherTests PRIVATE Launcher_logic PrismSyncCore Qt${QT_VERSION_MAJOR}::Test)
 
 # Add back some stuff ECMAddTests would (https://api.kde.org/ecm/module/ECMAddTests.html)
 ecm_mark_as_test(LauncherTests)
