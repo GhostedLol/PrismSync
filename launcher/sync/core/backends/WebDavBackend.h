@@ -34,7 +34,9 @@ class WebDavBackend : public CloudBackend {
    private:
     struct Shared {
         QMutex mutex;
+        QMutex mkdirMutex;  // one folder creation at a time: parallel MKCOLs of one path upset some servers
         QSet<QString> knownDirs;
+        QSet<QString> createdChain;  // server-relative folders known to exist
     };
     WebDavBackend(Config cfg, std::shared_ptr<Shared> shared);
     QUrl urlFor(const QString& rel, bool dir = false) const;

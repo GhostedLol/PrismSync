@@ -13,7 +13,9 @@
 #include "sync/core/PlaytimeLedger.h"
 #include "sync/core/SyncEngine.h"
 #include "sync/core/SyncPlanner.h"
+#include "sync/core/backends/KoofrBackend.h"
 #include "sync/core/backends/LocalFolderBackend.h"
+#include "sync/core/backends/WebDavBackend.h"
 
 using namespace Sync;
 
@@ -420,6 +422,101 @@ class SyncCoreTest : public QObject {
         QVERIFY(!QFileInfo::exists(root + "/.sync/apply.json"));
         SyncEngine::recoverJournal(root);  // second run is harmless
         QCOMPARE(readFile(root + "/.minecraft/config/x.toml"), content);
+    }
+
+    // Runs against a Koofr-compatible test server when PRISMSYNC_TEST_KOOFR_URL is set
+    // (tools/fakekoofr.py in development). Never points at the real Koofr.
+    void koofrBackendContract()
+    {
+        const QString url = qEnvironmentVariable("PRISMSYNC_TEST_KOOFR_URL");
+        if (url.isEmpty())
+            QSKIP("PRISMSYNC_TEST_KOOFR_URL not set");
+        KoofrBackend::Config bad{ url, "test@example.com", "wrong", "PrismSync" };
+        KoofrBackend wrong(bad);
+        QCOMPARE(wrong.connect().status, Status::AuthFailed);
+        QCOMPARE(wrong.connect().status, Status::AuthFailed);  // remembered, no second login try
+
+        KoofrBackend::Config cfg{ url, "test@example.com", "app-pass", "PrismSync" };
+        auto b = std::make_shared<KoofrBackend>(cfg);
+        QVERIFY2(b->connect().ok(), "connect");
+        for (const auto& leftover : { "a", "instances", "blobs", "index.json" })
+            b->remove(leftover);
+        const QString createOnly;
+        QString etag;
+        QVERIFY(b->put("a/b/c.json", "1", &createOnly, &etag).ok());
+        QCOMPARE(etag, md5Hex("1"));
+        QCOMPARE(b->put("a/b/c.json", "x", &createOnly).status, Status::Conflict);
+        QVERIFY(b->put("a/b/c.json", "2", &etag).ok());
+        QCOMPARE(b->put("a/b/c.json", "3", &etag).status, Status::Conflict);
+        RemoteEntry st;
+        QVERIFY(b->stat("a/b/c.json", st).ok());
+        QCOMPARE(st.etag, md5Hex("2"));
+        QCOMPARE(b->stat("a/nope", st).status, Status::NotFound);
+        QList<RemoteEntry> list;
+        QVERIFY(b->list("a/b", list).ok());
+        QCOMPARE(list.size(), 1);
+        QVERIFY(b->remove("a").ok());
+        QCOMPARE(b->stat("a/b/c.json", st).status, Status::NotFound);
+        QVERIFY(b->put("a/b/c.json", "again").ok());  // folders are re-created after a remove
+
+        // a full two-PC sync over the Koofr API
+        QTemporaryDir aDir, bDir;
+        writeFile(aDir.path() + "/mmc-pack.json", "{}");
+        writeFile(aDir.path() + "/.minecraft/config/x.toml", QByteArray(300000, 'q'));
+        SyncEngine engA(b, { "devA", "Desktop" }, 4);
+        SyncEngine engB(std::shared_ptr<CloudBackend>(b->clone()), { "devB", "Laptop" }, 4);
+        auto ca = ctxFor(aDir.path());
+        auto cb = ctxFor(bDir.path());
+        auto r = engA.sync(ca);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        r = engB.sync(cb);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(readFile(bDir.path() + "/.minecraft/config/x.toml"), QByteArray(300000, 'q'));
+    }
+
+    // Runs against a WebDAV test server when PRISMSYNC_TEST_WEBDAV_URL is set.
+    void webdavBackendContract()
+    {
+        const QString url = qEnvironmentVariable("PRISMSYNC_TEST_WEBDAV_URL");
+        if (url.isEmpty())
+            QSKIP("PRISMSYNC_TEST_WEBDAV_URL not set");
+        WebDavBackend::Config cfg{ url, "tester", "secret", "PrismSync" };
+        auto b = std::make_shared<WebDavBackend>(cfg);
+        auto c = b->connect();
+        QVERIFY2(c.ok(), qPrintable(c.error));
+        for (const auto& leftover : { "a", "instances", "blobs", "index.json" })
+            b->remove(leftover);
+        const QString createOnly;
+        QString etag;
+        QVERIFY(b->put("a/b/c.json", "1", &createOnly, &etag).ok());
+        QCOMPARE(b->put("a/b/c.json", "x", &createOnly).status, Status::Conflict);
+        RemoteEntry st;
+        QVERIFY(b->stat("a/b/c.json", st).ok());
+        // sizes differ so servers with size+mtime etags still see a change
+        QVERIFY(b->put("a/b/c.json", "22", &st.etag).ok());
+        QCOMPARE(b->put("a/b/c.json", "333", &st.etag).status, Status::Conflict);
+        QByteArray got;
+        QVERIFY(b->get("a/b/c.json", got).ok());
+        QCOMPARE(got, QByteArray("22"));
+        QList<RemoteEntry> list;
+        QVERIFY(b->list("a/b", list).ok());
+        QCOMPARE(list.size(), 1);
+        QCOMPARE(list[0].name, QString("c.json"));
+        QVERIFY(b->remove("a").ok());
+        QCOMPARE(b->stat("a/b/c.json", st).status, Status::NotFound);
+
+        QTemporaryDir aDir, bDir;
+        writeFile(aDir.path() + "/mmc-pack.json", "{}");
+        writeFile(aDir.path() + "/.minecraft/config/x.toml", "webdav");
+        SyncEngine engA(b, { "devA", "Desktop" }, 4);
+        SyncEngine engB(std::shared_ptr<CloudBackend>(b->clone()), { "devB", "Laptop" }, 4);
+        auto ca = ctxFor(aDir.path());
+        auto cb = ctxFor(bDir.path());
+        auto r = engA.sync(ca);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        r = engB.sync(cb);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(readFile(bDir.path() + "/.minecraft/config/x.toml"), QByteArray("webdav"));
     }
 };
 

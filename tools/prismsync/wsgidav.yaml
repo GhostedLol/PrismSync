@@ -1,0 +1,15 @@
+host: 127.0.0.1
+port: 8766
+provider_mapping:
+  "/dav": /tmp/davroot
+simple_dc:
+  user_mapping:
+    "*":
+      "tester":
+        password: "secret"
+http_authenticator:
+  accept_basic: true
+  accept_digest: false
+  default_to_digest: false
+lock_storage: true
+verbose: 1

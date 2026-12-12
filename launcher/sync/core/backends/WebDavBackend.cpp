@@ -165,19 +165,34 @@ Result WebDavBackend::ensureDir(const QString& relDir)
         if (m_shared->knownDirs.contains(relDir))
             return Result::success();
     }
+    QMutexLocker mk(&m_shared->mkdirMutex);
     QStringList parts = relDir.split('/', Qt::SkipEmptyParts);
     QStringList rootParts = m_cfg.rootFolder.split('/', Qt::SkipEmptyParts);
     // Create the root folder chain first (paths relative to the server url)
     QString acc;
     for (const auto& p : rootParts + parts) {
         acc = acc.isEmpty() ? p : acc + "/" + p;
+        {
+            QMutexLocker l(&m_shared->mutex);
+            if (m_shared->createdChain.contains(acc))
+                continue;
+        }
         QString encoded;
         for (const auto& seg : acc.split('/'))
             encoded += "/" + QString::fromLatin1(QUrl::toPercentEncoding(seg));
-        auto r = http().send("MKCOL", QUrl(m_cfg.url + encoded + "/", QUrl::StrictMode), headers());
+        const QUrl url(m_cfg.url + encoded + "/", QUrl::StrictMode);
+        auto r = http().send("MKCOL", url, headers());
         // 201 created, 405 already exists
-        if (!(r.status == 201 || r.status == 405 || r.status == 301 || (r.status >= 200 && r.status < 300)))
-            return toResult(r, QObject::tr("creating folder %1").arg(acc));
+        if (!(r.status == 201 || r.status == 405 || r.status == 301 || (r.status >= 200 && r.status < 300))) {
+            // Some servers answer oddly when the folder appeared meanwhile: check before failing.
+            auto h = headers();
+            h.emplace_back("Depth", "0");
+            auto check = http().send("PROPFIND", url, h);
+            if (check.status != 207 && check.status != 200)
+                return toResult(r, QObject::tr("creating folder %1").arg(acc));
+        }
+        QMutexLocker l(&m_shared->mutex);
+        m_shared->createdChain.insert(acc);
     }
     QMutexLocker l(&m_shared->mutex);
     m_shared->knownDirs.insert(relDir);
@@ -216,6 +231,7 @@ Result WebDavBackend::remove(const QString& path)
     auto r = http().send("DELETE", urlFor(path), headers());
     QMutexLocker l(&m_shared->mutex);
     m_shared->knownDirs.clear();
+    m_shared->createdChain.clear();
     return toResult(r, QObject::tr("removing %1").arg(path));
 }
 
