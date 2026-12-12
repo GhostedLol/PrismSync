@@ -105,10 +105,13 @@
 #include <QStyleFactory>
 #include <QStyleHints>
 #include <QTranslator>
+#include <QTimer>
 #include <QWindow>
 #include <utility>
 
 #include "InstanceList.h"
+#include "sync/SyncManager.h"
+#include "ui/pages/global/SyncPage.h"
 
 #include <minecraft/auth/AccountList.h>
 #include "icons/IconList.h"
@@ -928,6 +931,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             m_globalSettingsProvider->addPage<APIPage>();
             m_globalSettingsProvider->addPage<ExternalToolsPage>();
             m_globalSettingsProvider->addPage<ProxyPage>();
+            m_globalSettingsProvider->addPage<SyncPage>();
         }
 
         qInfo() << "<> Settings loaded.";
@@ -1006,6 +1010,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         qInfo() << "Loading Instances...";
         m_instances->loadList();
         qInfo() << "<> Instances loaded.";
+        m_sync = std::make_unique<SyncManager>(m_settings.get(), m_instances.get());
     }
 
     // and accounts
@@ -1365,6 +1370,8 @@ bool Application::event(QEvent* event)
 void Application::performMainStartupAction()
 {
     m_status = Application::Initialized;
+    if (m_sync)
+        m_sync->startup();
     if (!m_instanceIdToLaunch.isEmpty()) {
         auto* inst = instances()->getInstanceById(m_instanceIdToLaunch);
         if (inst) {
@@ -1567,6 +1574,11 @@ bool Application::launch(MinecraftInstance* instance,
                 return false;
             }
         }
+        if (m_sync) {
+            QWidget* parent = instance->window() ? static_cast<QWidget*>(instance->window()) : m_mainWindow;
+            if (!m_sync->syncBeforeLaunch(instance, parent))
+                return false;
+        }
         instance->setLaunchController(std::make_unique<LaunchController>());
         auto* controller = instance->launchController();
         controller->setInstance(instance);
@@ -1666,6 +1678,11 @@ void Application::controllerFinished()
     }
     instance->setLaunchController(nullptr);
     subRunningInstance();
+    if (m_sync)
+        QTimer::singleShot(0, m_sync.get(), [this, id = instance->id()] {
+            if (auto* inst = m_instances->getInstanceById(id))
+                m_sync->afterGameExit(inst);
+        });
 
     // quit when there are no more windows.
     if (shouldExitNow()) {

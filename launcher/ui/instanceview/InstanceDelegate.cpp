@@ -45,6 +45,8 @@
 #include <QTextEdit>
 #include "BaseInstance.h"
 #include "InstanceList.h"
+#include "Application.h"
+#include "sync/SyncBadge.h"
 
 // Origin: Qt
 static void viewItemTextLayout(QTextLayout& textLayout, int lineWidth, qreal& height, qreal& widthUsed)
@@ -111,6 +113,18 @@ void drawBadges(QPainter* painter, const QStyleOptionViewItem& option, BaseInsta
         }
     }
     painter->translate(-option.rect.topLeft());
+}
+
+// PrismSync: sync state in the top-left corner of the icon.
+void drawSyncBadge(QPainter* painter, const QStyleOptionViewItem& option, BaseInstance* instance)
+{
+    auto* sync = APPLICATION->sync();
+    if (!sync || !sync->isEnabled())
+        return;
+    const auto state = sync->info(instance->id()).state;
+    const int side = 18;
+    const int iconLeft = option.rect.x() + (option.rect.width() - 48) / 2;
+    SyncBadge::paint(painter, QRectF(iconLeft - side / 2 + 2, option.rect.y() + 1, side, side), state);
 }
 
 static QSize viewItemTextSize(const QStyleOptionViewItem* option)
@@ -206,6 +220,7 @@ void ListViewDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
     auto instance = (BaseInstance*)index.data(InstanceList::InstancePointerRole).value<void*>();
     if (instance) {
         drawBadges(painter, opt, instance, mode, state);
+        drawSyncBadge(painter, opt, instance);
     }
 
     painter->restore();

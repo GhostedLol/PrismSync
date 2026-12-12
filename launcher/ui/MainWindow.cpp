@@ -39,6 +39,7 @@
  */
 
 #include "Application.h"
+#include "sync/SyncManager.h"
 #include "BuildConfig.h"
 #include "FileSystem.h"
 
@@ -389,6 +390,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     statusBar()->addPermanentWidget(m_statusLeft, 1);
     statusBar()->addPermanentWidget(m_statusCenter, 0);
 
+    // PrismSync: one-line sync summary; click to open the sync settings
+    m_statusSync = new QLabel(this);
+    m_statusSync->setTextFormat(Qt::RichText);
+    m_statusSync->setToolTip(tr("Open sync settings"));
+    connect(m_statusSync, &QLabel::linkActivated, this, [this] { APPLICATION->ShowGlobalSettings(this, "sync-settings"); });
+    statusBar()->addPermanentWidget(m_statusSync, 0);
+    auto updateSyncStatus = [this] {
+        auto* sync = APPLICATION->sync();
+        m_statusSync->setText(QString("<a href=\"sync\">%1</a>")
+                                  .arg(sync->summary().toHtmlEscaped()));
+    };
+    connect(APPLICATION->sync(), &SyncManager::summaryChanged, this, updateSyncStatus);
+    updateSyncStatus();
+
     // Add "manage accounts" button, right align
     QWidget* spacer = new QWidget();
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -561,6 +576,39 @@ void MainWindow::showInstanceContextMenu(const QPoint& pos)
         auto* actionVoid = new QAction(m_selectedInstance->name(), menu);
         actionVoid->setEnabled(false);
         actions.prepend(actionVoid);
+
+        // PrismSync actions
+        auto* sync = APPLICATION->sync();
+        if (sync->isEnabled()) {
+            auto* syncSep = new QAction("", menu);
+            syncSep->setSeparator(true);
+            actions.append(syncSep);
+            const QString id = m_selectedInstance->id();
+            if (sync->isLinked(m_selectedInstance)) {
+                if (sync->info(id).state == SyncState::NeedsChoice) {
+                    auto* resolve = new QAction(tr("Resolve sync conflict…"), menu);
+                    connect(resolve, &QAction::triggered, this, [this, id] {
+                        if (auto* inst = APPLICATION->instances()->getInstanceById(id))
+                            APPLICATION->sync()->resolveInteractively(inst, this);
+                    });
+                    actions.append(resolve);
+                }
+                auto* syncNow = new QAction(tr("Sync now"), menu);
+                syncNow->setEnabled(!m_selectedInstance->isRunning());
+                connect(syncNow, &QAction::triggered, this, [id] {
+                    if (auto* inst = APPLICATION->instances()->getInstanceById(id))
+                        APPLICATION->sync()->syncInstance(inst);
+                });
+                actions.append(syncNow);
+            } else {
+                auto* link = new QAction(tr("Sync between my PCs"), menu);
+                connect(link, &QAction::triggered, this, [id] {
+                    if (auto* inst = APPLICATION->instances()->getInstanceById(id))
+                        APPLICATION->sync()->setLinked(inst, true);
+                });
+                actions.append(link);
+            }
+        }
     } else {
         auto group = view->groupNameAt(pos);
 

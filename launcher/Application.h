@@ -60,6 +60,7 @@ class GenericPageProvider;
 class QFile;
 class HttpMetaCache;
 class SettingsObject;
+class SyncManager;
 class InstanceList;
 class AccountList;
 class IconList;
@@ -131,6 +132,7 @@ class Application : public QApplication {
     JavaInstallList* javalist();
 
     InstanceList* instances() const { return m_instances.get(); }
+    SyncManager* sync() const { return m_sync.get(); }
 
     IconList* icons() const { return m_icons.get(); }
 
@@ -250,6 +252,7 @@ class Application : public QApplication {
 
     std::unique_ptr<SettingsObject> m_settings;
     std::unique_ptr<InstanceList> m_instances;
+    std::unique_ptr<SyncManager> m_sync;
     std::unique_ptr<IconList> m_icons;
     std::unique_ptr<JavaInstallList> m_javalist;
     std::unique_ptr<TranslationsModel> m_translations;

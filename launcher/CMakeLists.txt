@@ -738,6 +738,15 @@ endif()
 ################################ COMPILE ################################
 
 set(LOGIC_SOURCES
+
+    # PrismSync
+    sync/SyncSecrets.cpp
+    sync/SyncSecrets.h
+    sync/SyncTask.cpp
+    sync/SyncTask.h
+    sync/SyncManager.cpp
+    sync/SyncManager.h
+    sync/SyncBadge.h
     ${CORE_SOURCES}
     ${NET_SOURCES}
     ${LAUNCH_SOURCES}
@@ -933,6 +942,14 @@ SET(LAUNCHER_SOURCES
     ui/pages/global/MinecraftPage.h
     ui/pages/global/LauncherPage.cpp
     ui/pages/global/LauncherPage.h
+
+    # PrismSync
+    ui/pages/global/SyncPage.cpp
+    ui/pages/global/SyncPage.h
+    ui/pages/instance/InstanceSyncPage.cpp
+    ui/pages/instance/InstanceSyncPage.h
+    ui/dialogs/SyncConflictDialog.cpp
+    ui/dialogs/SyncConflictDialog.h
     ui/pages/global/AppearancePage.h
     ui/pages/global/ProxyPage.cpp
     ui/pages/global/ProxyPage.h
@@ -1226,6 +1243,21 @@ endif()
 
 # Add executable
 add_library(Launcher_logic STATIC ${LOGIC_SOURCES} ${LAUNCHER_SOURCES} ${LAUNCHER_RESOURCES})
+
+# PrismSync: sync core, plus the system password store when available
+target_link_libraries(Launcher_logic PrismSyncCore)
+if(WIN32)
+    target_link_libraries(Launcher_logic advapi32)
+else()
+    find_package(Qt6Keychain QUIET)
+    if(Qt6Keychain_FOUND)
+        target_link_libraries(Launcher_logic qt6keychain)
+        target_compile_definitions(Launcher_logic PRIVATE PRISMSYNC_HAVE_KEYCHAIN)
+        message(STATUS "PrismSync: passwords go to the system keyring (QtKeychain)")
+    else()
+        message(STATUS "PrismSync: QtKeychain not found, passwords go to an owner-only file")
+    endif()
+endif()
 target_include_directories(Launcher_logic PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(Launcher_logic PUBLIC LAUNCHER_APPLICATION)
 

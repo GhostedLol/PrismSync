@@ -36,6 +36,7 @@
  */
 
 #include "BaseInstance.h"
+#include "sync/SyncManager.h"
 
 #include <QDebug>
 #include <QDir>
@@ -111,6 +112,9 @@ BaseInstance::BaseInstance(SettingsObject* globalSettings, std::unique_ptr<Setti
     }
 
     m_settings->registerSetting("notes", "");
+
+    // PrismSync
+    SyncManager::registerInstanceSettings(m_settings.get());
 
     m_settings->registerSetting("lastLaunchTime", 0);
     m_settings->registerSetting("totalTimePlayed", 0);
@@ -354,6 +358,9 @@ void BaseInstance::setMinecraftRunning(bool running)
 int64_t BaseInstance::totalTimePlayed() const
 {
     qint64 current = m_settings->get("totalTimePlayed").toLongLong();
+    // PrismSync: the universal counter adds time played on this instance's other PCs.
+    if (m_settings->get("SyncLinked").toBool())
+        current += m_settings->get("SyncPlaytimeOthers").toLongLong();
     if (m_isRunning) {
         QDateTime timeNow = QDateTime::currentDateTime();
         return current + m_timeStarted.secsTo(timeNow);
