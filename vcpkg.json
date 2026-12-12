@@ -25,6 +25,7 @@
       "default-features": false
     },
     "tomlplusplus",
-    "zlib"
+    "zlib",
+    "zstd"
   ]
 }

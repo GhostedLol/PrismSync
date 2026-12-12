@@ -1,8 +1,13 @@
+> [!IMPORTANT]
+> **PrismSync is an unofficial fork of Prism Launcher. It is not Prism Launcher and is not endorsed by or affiliated with the Prism Launcher project.**
+> It adds cloud sync of instances between PCs and a shared playtime counter. Please report problems with this fork to the fork, not to Prism Launcher.
+> See [PRISMSYNC.md](PRISMSYNC.md) for what the fork adds and how to build it.
+
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/program_info/org.prismlauncher.PrismLauncher.logo-darkmode.svg">
-  <source media="(prefers-color-scheme: light)" srcset="/program_info/org.prismlauncher.PrismLauncher.logo.svg">
-  <img alt="Prism Launcher" src="/program_info/org.prismlauncher.PrismLauncher.logo.svg" width="40%">
+  <source media="(prefers-color-scheme: dark)" srcset="/program_info/org.prismsync.PrismSync.logo-darkmode.svg">
+  <source media="(prefers-color-scheme: light)" srcset="/program_info/org.prismsync.PrismSync.logo.svg">
+  <img alt="Prism Launcher" src="/program_info/org.prismsync.PrismSync.logo.svg" width="40%">
 </picture>
 </p>
 
