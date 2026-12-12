@@ -1,0 +1,113 @@
+# PrismSync
+
+PrismSync is a personal fork of [Prism Launcher](https://prismlauncher.org) that keeps instances in step
+between PCs and counts playtime across all of them. It is not made or supported by the Prism Launcher team.
+
+## What it syncs
+
+| Part | Default | Notes |
+|---|---|---|
+| Version, mod loader, instance settings | always | Minecraft itself is never uploaded; each PC downloads it |
+| Mods | on | Mods from Modrinth or CurseForge (packwiz `.index`) are stored as a link and downloaded on the other PC |
+| Config files | on | `config/`, `defaultconfigs/` |
+| Game options | on | `options.txt` and similar |
+| Resource and shader packs | on | |
+| Worlds | off | Pick all worlds or only some. Worlds can be large |
+| Screenshots | off | |
+| Other files | off | Any extra paths you list in the instance's Sync tab |
+
+Settings that only make sense on one PC never sync: Java path and version, memory (unless you turn it on),
+launch commands, window size, native library tweaks, and the instance's own playtime counter.
+
+## Playtime
+
+Each PC records its own playtime for each instance. The number Prism shows (instance list, status bar,
+Sync tab) is this PC's time plus every other PC's time. A reset or new PC keeps the total because the other PCs'
+records stay in the cloud.
+
+## Conflicts
+
+If the same file or world changed on two PCs since the last sync, PrismSync asks which to keep: this PC,
+the other PC, or both (worlds are kept as "World (from <PC name>)", files as `name.from-cloud.ext`).
+Replaced files go to `.sync/trash` inside the instance; the last five syncs are kept there.
+
+When you launch an instance, PrismSync marks it as in use. If you start it on a second PC at the same time,
+you get a warning first.
+
+## Storage
+
+- **Koofr** (recommended): use an app password from Koofr's Preferences > Password > App passwords.
+- **WebDAV**: Nextcloud and other WebDAV servers.
+- **Folder**: any folder, for example one that another sync tool already copies between PCs.
+
+Passwords are kept in Windows Credential Manager on Windows and in the system keyring on Linux
+(KDE Wallet or GNOME Keyring). Without a keyring they go in `sync-secrets.json` in the data folder, readable only by you.
+
+Cloud layout (inside the chosen root folder, `PrismSync` by default):
+
+```
+index.json                       list of instances
+instances/<uuid>/manifest.json   what each instance contains
+instances/<uuid>/history/        the last five manifests
+instances/<uuid>/playtime/       one file per PC
+instances/<uuid>/lock.json       which PC is playing right now
+blobs/ab/<sha256>.zst            file contents, compressed, stored once
+```
+
+## Setting up
+
+1. Open Settings > Sync, choose the service, enter the details and press **Test connection**.
+2. Tick **Sync instances between my PCs**.
+3. Press **Sync all existing instances**, or turn sync on per instance in Edit Instance > Sync.
+4. On the next PC, set up the same service. Instances that exist only in the cloud are listed at the bottom of
+   Settings > Sync; select one and press **Download to this PC**.
+
+On first start PrismSync offers to copy your Prism Launcher instances, accounts and settings
+(native install or the Flatpak one). Prism Launcher keeps its own copy.
+
+## Building
+
+### Arch Linux
+
+From `tools/prismsync/arch`:
+
+```
+makepkg -si
+```
+
+Run it with `prismsync`. It uses its own data folder (`~/.local/share/PrismSync`), separate from Prism Launcher.
+
+### Windows (MSYS2)
+
+1. Install [MSYS2](https://www.msys2.org) and a JDK 17 or newer (for example Eclipse Temurin).
+2. In the **MSYS2 UCRT64** shell:
+
+```
+pacman -Syu --needed git pactoys
+pacboy -S --needed toolchain:p cmake:p ninja:p extra-cmake-modules:p qt6-base:p qt6-svg:p qt6-imageformats:p \
+  qt6-networkauth:p cmark:p tomlplusplus:p libarchive:p qrencode:p zstd:p zlib:p
+export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-17"   # wherever your JDK is
+cd /path/to/PrismSync
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLauncher_QT_VERSION_MAJOR=6 -DENABLE_LTO=OFF \
+  -DLauncher_UPDATER_GITHUB_REPO= -DCMAKE_INSTALL_PREFIX=install
+cmake --build build
+cmake --install build
+```
+
+`install/prismsync.exe` runs from the UCRT64 shell. To run it outside MSYS2, copy the needed DLLs next to it:
+`windeployqt6 install/prismsync.exe` and then
+`ldd install/prismsync.exe | grep ucrt64 | awk '{print $3}' | xargs -I{} cp {} install/`.
+
+### GitHub Actions
+
+`.github/workflows/build.yml` builds Linux and Windows (MSVC, with vcpkg) on every push to a GitHub repository.
+
+## Before sharing a build
+
+The Microsoft sign-in client ID and the CurseForge API key in `CMakeLists.txt` are Prism Launcher's.
+For a build you share with others, register your own and pass `-DLauncher_MSA_CLIENT_ID=...` and
+`-DLauncher_CURSEFORGE_API_KEY=...`.
+
+## License
+
+GPL-3.0-only, like Prism Launcher. See `LICENSE` and `COPYING.md`.

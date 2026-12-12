@@ -587,9 +587,21 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
     }
 
     {
-        auto migrated = handleDataMigration(
-            dataPath, FS::PathCombine(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), "../../PolyMC"), "PolyMC",
-            "polymc.cfg");
+        // PrismSync: bring over an existing Prism Launcher setup first (native install, then the Flatpak one).
+        const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        auto migrated = handleDataMigration(dataPath, FS::PathCombine(appData, "../../PrismLauncher"), "PrismLauncher", "prismlauncher.cfg");
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+        if (!migrated) {
+            migrated = handleDataMigration(
+                dataPath, FS::PathCombine(QDir::homePath(), ".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"),
+                "PrismLauncher", "prismlauncher.cfg");
+        }
+#endif
+        if (!migrated) {
+            migrated = handleDataMigration(
+                dataPath, FS::PathCombine(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), "../../PolyMC"), "PolyMC",
+                "polymc.cfg");
+        }
         if (!migrated) {
             handleDataMigration(dataPath,
                                 FS::PathCombine(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), "../../multimc"),
@@ -1995,7 +2007,8 @@ bool Application::handleDataMigration(const QString& currentData, const QString&
                      "you want to be reminded of the pending data migration next time you start %2?")
                       .arg(name, BuildConfig.LAUNCHER_DISPLAYNAME);
     } else {
-        message = tr("It looks like you used %1 before. Do you want to migrate your data to the new location of %2?")
+        message = tr("It looks like you used %1 before. Do you want to copy your instances, accounts and settings to %2? "
+                     "%1 keeps its own copy.")
                       .arg(name, BuildConfig.LAUNCHER_DISPLAYNAME);
 
         QFileInfo logInfo(FS::PathCombine(oldData, name + "-0.log"));
@@ -2045,6 +2058,11 @@ bool Application::handleDataMigration(const QString& currentData, const QString&
         if (diag.execWithTask(&task) != 0) {
             qDebug() << "<> Migration succeeded";
             setDoNotMigrate();
+            // PrismSync: the old launcher's settings file becomes ours
+            const QString ours = FS::PathCombine(currentData, BuildConfig.LAUNCHER_CONFIGFILE);
+            const QString theirs = FS::PathCombine(currentData, configFile);
+            if (!QFileInfo::exists(ours) && QFileInfo::exists(theirs))
+                QFile::copy(theirs, ours);
         } else {
             QString reason = task.failReason();
             QMessageBox::critical(nullptr, BuildConfig.LAUNCHER_DISPLAYNAME, tr("Migration failed! Reason: %1").arg(reason));
