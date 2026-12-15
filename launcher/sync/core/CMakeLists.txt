@@ -24,6 +24,8 @@ set(PRISMSYNC_CORE_SOURCES
     ModResolver.h ModResolver.cpp
     SyncPlanner.h SyncPlanner.cpp
     PlaytimeLedger.h PlaytimeLedger.cpp
+    PlaySessions.h PlaySessions.cpp
+    PlaytimeStats.h PlaytimeStats.cpp
     InstanceLock.h InstanceLock.cpp
     RemoteLayout.h
     SyncEngine.h SyncEngine.cpp

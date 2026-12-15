@@ -44,6 +44,7 @@
 #include "FileSystem.h"
 
 #include "MainWindow.h"
+#include "ui/widgets/PlaytimeStatsWidget.h"
 #include "ui/GuiUtil.h"
 #include "ui_MainWindow.h"
 
@@ -272,6 +273,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     // add the toolbar toggles to the view menu
     ui->viewMenu->addAction(ui->instanceToolBar->toggleViewAction());
     ui->viewMenu->addAction(ui->newsToolBar->toggleViewAction());
+    {  // PrismSync: playtime stats for every instance
+        ui->viewMenu->addSeparator();
+        auto* stats = ui->viewMenu->addAction(QIcon::fromTheme("status-running"), tr("Playtime stats…"));
+        connect(stats, &QAction::triggered, this, [this] { (new PlaytimeStatsDialog(this))->show(); });
+    }
 
     updateThemeMenu();
     updateMainToolBar();
@@ -578,6 +584,15 @@ void MainWindow::showInstanceContextMenu(const QPoint& pos)
         actions.prepend(actionVoid);
 
         // PrismSync actions
+        {
+            auto* statsSep = new QAction("", menu);
+            statsSep->setSeparator(true);
+            actions.append(statsSep);
+            auto* stats = new QAction(tr("Playtime stats…"), menu);
+            connect(stats, &QAction::triggered, this,
+                    [this, uuid = m_selectedInstance->uuid()] { (new PlaytimeStatsDialog(this, uuid))->show(); });
+            actions.append(stats);
+        }
         auto* sync = APPLICATION->sync();
         if (sync->isEnabled()) {
             auto* syncSep = new QAction("", menu);

@@ -25,6 +25,19 @@ Each PC records its own playtime for each instance. The number Prism shows (inst
 Sync tab) is this PC's time plus every other PC's time. A reset or new PC keeps the total because the other PCs'
 records stay in the cloud.
 
+### Playtime stats
+
+Open **View > Playtime stats…**, right-click an instance and pick **Playtime stats…**, or open the instance's
+**Playtime** tab. Each game you play is saved as a session with its start, end, PC, Minecraft version and the
+servers (by address) or singleplayer worlds you were in, read from the game log. The page shows time by server,
+world, instance, PC, day, week, time of day, weekday and version, plus every session, the longest one and when
+you last played. Pick a period (today, last 7/30/365 days, all time) at the top.
+
+Sessions start being recorded with this version. Time played before that, or on a PC still running an older
+version, has no details and shows as "earlier play (no details)" in the all-time totals. If a version doesn't log
+leaving a server, time in the menus after leaving counts toward that server until you join another or quit.
+Each PC uploads only its own sessions, so they never conflict. Sessions played offline upload at the next sync.
+
 ## Conflicts
 
 If the same file or world changed on two PCs since the last sync, PrismSync asks which to keep: this PC,
@@ -50,6 +63,7 @@ index.json                       list of instances
 instances/<uuid>/manifest.json   what each instance contains
 instances/<uuid>/history/        the last five manifests
 instances/<uuid>/playtime/       one file per PC
+instances/<uuid>/sessions/<pc>/  play sessions, one file per month
 instances/<uuid>/lock.json       which PC is playing right now
 blobs/ab/<sha256>.zst            file contents, compressed, stored once
 ```

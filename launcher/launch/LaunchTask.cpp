@@ -245,6 +245,7 @@ bool LaunchTask::parseXmlLogs(const QString& line, MessageLevel level)
     for (const auto& item : items) {
         if (std::holds_alternative<LogParser::LogEntry>(item)) {
             auto entry = std::get<LogParser::LogEntry>(item);
+            m_instance->noteGameLogLine(QString("[%1/%2]: %3").arg(entry.thread, entry.levelText, entry.message));
             auto msg = QString("[%1] [%2/%3] [%4]: %5")
                            .arg(entry.timestamp.toString("HH:mm:ss"))
                            .arg(entry.thread)
@@ -255,6 +256,7 @@ bool LaunchTask::parseXmlLogs(const QString& line, MessageLevel level)
             model->append(entry.level, msg);
         } else if (std::holds_alternative<LogParser::PlainText>(item)) {
             auto msg = std::get<LogParser::PlainText>(item).message;
+            m_instance->noteGameLogLine(msg);
 
             MessageLevel newLevel = MessageLevel::takeFromLine(msg);
 
@@ -282,6 +284,9 @@ void LaunchTask::onLogLine(QString line, MessageLevel level)
     if (parseXmlLogs(line, level)) {
         return;
     }
+
+    if (static_cast<MessageLevel::Enum>(level) != MessageLevel::Launcher)  // the launcher's own messages say nothing about the game
+        m_instance->noteGameLogLine(line);
 
     // censor private user info
     line = censorPrivateInfo(line);

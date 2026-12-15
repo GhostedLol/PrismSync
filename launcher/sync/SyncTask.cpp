@@ -134,6 +134,16 @@ void SyncTask::run()
             m_result.playtimeOk = true;
             m_result.othersSeconds = PlaytimeLedger::othersTotal(m_result.playtime, m_device.id);
         }
+
+        // Session details: this PC's own files up, the other PCs' changed files down.
+        progress(tr("Updating playtime details"), 0, 0);
+        SessionStore store(m_job.root);
+        auto up = SessionLedger::publishOwn(*m_backend, m_job.uuid, m_device.id, store);
+        auto down = up.ok() ? SessionLedger::fetchOthers(*m_backend, m_job.uuid, m_device.id, store) : up;
+        if (m_result.playtimeOk)
+            store.setLedgerSnapshot(PlaytimeLedger::snapshot(m_result.playtime));
+        if (!down.ok() && down.status != Status::Cancelled)
+            rep.warnings << tr("Playtime details didn't sync: %1").arg(down.error);
     }
 
     if (m_job.acquireLock) {

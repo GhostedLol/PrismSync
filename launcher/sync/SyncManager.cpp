@@ -227,6 +227,7 @@ void SyncManager::setLinked(BaseInstance* inst, bool linked)
     if (!linked) {
         inst->settings()->set("SyncPlaytimeOthers", 0);
         QDir(SyncEngine::syncDir(inst->instanceRoot())).removeRecursively();
+        SessionStore(inst->instanceRoot()).clearCloudState();
     }
     setState(inst->id(), linked ? SyncState::Unknown : SyncState::Off);
     emit inst->propertiesChanged();
@@ -456,6 +457,7 @@ void SyncManager::checkCopiedInstances()
                 inst->regenerateUuid();
             inst->settings()->set("SyncLinked", false);
             inst->settings()->set("SyncPlaytimeOthers", 0);
+            SessionStore(inst->instanceRoot()).clearCloudState();
         }
     }
 }

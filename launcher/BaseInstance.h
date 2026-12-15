@@ -55,6 +55,10 @@
 #include "tasks/Task.h"
 
 class BaseInstance;
+namespace Sync {
+class PlaySessionTracker;
+struct PlaySession;
+}  // namespace Sync
 class InstanceWindow;
 class LaunchTask;
 class LaunchController;
@@ -120,6 +124,8 @@ class BaseInstance : public QObject {
     int64_t lastTimePlayed() const;
     bool countTimePlayed() const;
     void resetTimePlayed();
+    // PrismSync: a line from the game log, used to record where play time goes.
+    void noteGameLogLine(const QString& line);
 
     /// get the type of this instance
     QString instanceType() const;
@@ -277,6 +283,9 @@ class BaseInstance : public QObject {
 
    protected:
     void changeStatus(Status newStatus);
+    // PrismSync: fill in what only the concrete instance knows (game version,
+    // world names the log didn't show) before the session is saved.
+    virtual void completePlaySession(Sync::PlaySession&) {}
 
     SettingsObject* globalSettings() const { return m_globalSettings; }
 
@@ -307,7 +316,11 @@ class BaseInstance : public QObject {
     bool m_isRunning = false;
     std::unique_ptr<LaunchTask> m_launchProcess;
     QDateTime m_timeStarted;
+    std::shared_ptr<Sync::PlaySessionTracker> m_playTracker;
     RuntimeContext m_runtimeContext;
+
+   private:
+    void recordPlaySession(const QDateTime& started, const QDateTime& ended, qint64 seconds);
 
    private: /* data */
     QString m_uuid;

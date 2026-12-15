@@ -27,6 +27,9 @@ class PlaytimeLedger {
     // Everything not written by this device (its live entry and its imports excluded).
     static qint64 othersTotal(const QList<PlaytimeEntry>& all, const QString& deviceId);
     static QString importedId(const QString& deviceId, qint64 whenMs);
+    // Kept next to an instance so the stats page knows every PC's total offline.
+    static QByteArray snapshot(const QList<PlaytimeEntry>& all);
+    static QList<PlaytimeEntry> fromSnapshot(const QByteArray& data);
 };
 
 }  // namespace Sync

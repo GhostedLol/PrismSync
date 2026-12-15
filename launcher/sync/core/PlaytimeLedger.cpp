@@ -2,6 +2,7 @@
 #include "PlaytimeLedger.h"
 
 #include <QDateTime>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimeZone>
@@ -83,6 +84,25 @@ qint64 PlaytimeLedger::othersTotal(const QList<PlaytimeEntry>& all, const QStrin
 QString PlaytimeLedger::importedId(const QString& deviceId, qint64 whenMs)
 {
     return "imported-" + deviceId + "-" + QDateTime::fromMSecsSinceEpoch(whenMs, QTimeZone::UTC).toString("yyyyMMdd");
+}
+
+QByteArray PlaytimeLedger::snapshot(const QList<PlaytimeEntry>& all)
+{
+    QJsonArray a;
+    for (const auto& e : all)
+        a.append(QJsonDocument::fromJson(e.toBytes()).object());
+    return QJsonDocument(a).toJson(QJsonDocument::Compact);
+}
+
+QList<PlaytimeEntry> PlaytimeLedger::fromSnapshot(const QByteArray& data)
+{
+    QList<PlaytimeEntry> out;
+    for (const auto& v : QJsonDocument::fromJson(data).array()) {
+        PlaytimeEntry e;
+        if (PlaytimeEntry::fromBytes(QJsonDocument(v.toObject()).toJson(), e))
+            out << e;
+    }
+    return out;
 }
 
 }  // namespace Sync

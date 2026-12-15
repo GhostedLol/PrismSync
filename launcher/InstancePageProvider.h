@@ -4,6 +4,7 @@
 #include "minecraft/MinecraftInstance.h"
 #include "ui/pages/BasePage.h"
 #include "ui/pages/BasePageProvider.h"
+#include "ui/pages/instance/InstancePlaytimePage.h"
 #include "ui/pages/instance/InstanceSettingsPage.h"
 #include "ui/pages/instance/InstanceSyncPage.h"
 #include "ui/pages/instance/LogPage.h"
@@ -46,6 +47,7 @@ class InstancePageProvider : protected QObject, public BasePageProvider {
         values.append(new ScreenshotsPage(FS::PathCombine(inst->gameRoot(), "screenshots")));
         values.append(new InstanceSettingsPage(inst));
         values.append(new InstanceSyncPage(inst));
+        values.append(new InstancePlaytimePage(inst));
         values.append(new OtherLogsPage("logs", tr("Other Logs"), "Other-Logs", inst));
         return values;
     }

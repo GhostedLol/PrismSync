@@ -156,6 +156,7 @@ class MinecraftInstance : public BaseInstance {
     virtual JavaVersion getJavaVersion();
 
    protected:
+    void completePlaySession(Sync::PlaySession& session) override;
     QMap<QString, QString> createCensorFilterFromSession(AuthSessionPtr session);
     QMap<QString, QString> makeProfileVarMapping(std::shared_ptr<LaunchProfile> profile) const;
 

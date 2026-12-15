@@ -36,6 +36,8 @@
  */
 
 #include "BaseInstance.h"
+
+#include "sync/core/PlaySessions.h"
 #include "sync/SyncManager.h"
 
 #include <QDebug>
@@ -343,6 +345,9 @@ void BaseInstance::setMinecraftRunning(bool running)
     if (running) {
         m_timeStarted = QDateTime::currentDateTime();
         setLastLaunch(m_timeStarted.toMSecsSinceEpoch());
+        if (!m_playTracker)
+            m_playTracker = std::make_shared<Sync::PlaySessionTracker>();
+        m_playTracker->begin(m_timeStarted.toMSecsSinceEpoch());
     } else {
         QDateTime timeEnded = QDateTime::currentDateTime();
 
@@ -350,9 +355,41 @@ void BaseInstance::setMinecraftRunning(bool running)
         qint64 current = settings()->get("totalTimePlayed").toLongLong();
         settings()->set("totalTimePlayed", current + secondsPlayed);
         settings()->set("lastTimePlayed", secondsPlayed);
+        recordPlaySession(m_timeStarted, timeEnded, secondsPlayed);
 
         emit propertiesChanged();
     }
+}
+
+void BaseInstance::noteGameLogLine(const QString& line)
+{
+    if (m_playTracker && m_playTracker->active())
+        m_playTracker->feedLine(QDateTime::currentMSecsSinceEpoch(), line);
+}
+
+void BaseInstance::recordPlaySession(const QDateTime& started, const QDateTime& ended, qint64 seconds)
+{
+    if (!m_playTracker || !m_playTracker->active())
+        return;
+    Sync::PlaySession s;
+    s.start = started.toMSecsSinceEpoch();
+    s.end = qMax(s.start, ended.toMSecsSinceEpoch());
+    s.segments = m_playTracker->finish(s.end);
+    if (seconds <= 0)
+        return;
+    s.seconds = seconds;
+    s.instanceUuid = uuid();
+    s.instanceName = name();
+    if (m_globalSettings && m_globalSettings->contains("SyncDeviceId")) {
+        s.deviceId = m_globalSettings->get("SyncDeviceId").toString();
+        s.deviceName = m_globalSettings->get("SyncDeviceName").toString();
+    }
+    if (s.deviceId.isEmpty())
+        s.deviceId = QStringLiteral("this-pc");
+    s.id = s.deviceId + "-" + QString::number(s.start);
+    completePlaySession(s);
+    if (!Sync::SessionStore(instanceRoot()).appendOwn(s))
+        qWarning() << "Couldn't save the play session for" << name();
 }
 
 int64_t BaseInstance::totalTimePlayed() const
@@ -386,6 +423,7 @@ void BaseInstance::resetTimePlayed()
 {
     settings()->reset("totalTimePlayed");
     settings()->reset("lastTimePlayed");
+    Sync::SessionStore(instanceRoot()).clearOwn();  // the details go with the total
 }
 
 QString BaseInstance::instanceType() const

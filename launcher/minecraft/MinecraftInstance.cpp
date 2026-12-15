@@ -36,6 +36,8 @@
  */
 
 #include "MinecraftInstance.h"
+#include "sync/core/PlaySessions.h"
+#include "minecraft/World.h"
 #include "Application.h"
 #include "BuildConfig.h"
 #include "Json.h"
@@ -1368,3 +1370,34 @@ QList<Mod*> MinecraftInstance::getJarMods() const
 }
 
 #include "MinecraftInstance.moc"
+
+// PrismSync: the game version, and the world for singleplayer time whose world
+// name never showed in the log (the world folder saved during the session).
+void MinecraftInstance::completePlaySession(Sync::PlaySession& session)
+{
+    session.gameVersion = m_components ? m_components->getComponentVersion("net.minecraft") : QString();
+    const QDir saves(FS::PathCombine(gameRoot(), "saves"));
+    for (auto& seg : session.segments) {
+        if (seg.kind != Sync::PlaySegment::Kind::Singleplayer || !seg.target.isEmpty())
+            continue;
+        const qint64 from = seg.start - 60 * 1000;
+        const qint64 to = seg.end + 2 * 60 * 1000;
+        QFileInfo best;
+        qint64 bestTime = 0;
+        for (const auto& dir : saves.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            const QFileInfo level(FS::PathCombine(dir.absoluteFilePath(), "level.dat"));
+            if (!level.exists())
+                continue;
+            const qint64 t = level.lastModified().toMSecsSinceEpoch();
+            if (t >= from && t <= to && t > bestTime) {
+                best = dir;
+                bestTime = t;
+            }
+        }
+        if (bestTime == 0)
+            continue;
+        World w(best);
+        w.loadMetadata();
+        seg.target = w.name().isEmpty() ? best.fileName() : w.name();
+    }
+}

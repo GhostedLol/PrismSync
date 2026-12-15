@@ -745,6 +745,8 @@ set(LOGIC_SOURCES
     sync/SyncTask.cpp
     sync/SyncTask.h
     sync/SyncManager.cpp
+    sync/PlaytimeData.cpp
+    sync/PlaytimeData.h
     sync/SyncManager.h
     sync/SyncBadge.h
     ${CORE_SOURCES}
@@ -948,6 +950,10 @@ SET(LAUNCHER_SOURCES
     ui/pages/global/SyncPage.h
     ui/pages/instance/InstanceSyncPage.cpp
     ui/pages/instance/InstanceSyncPage.h
+    ui/pages/instance/InstancePlaytimePage.cpp
+    ui/pages/instance/InstancePlaytimePage.h
+    ui/widgets/PlaytimeStatsWidget.cpp
+    ui/widgets/PlaytimeStatsWidget.h
     ui/dialogs/SyncConflictDialog.cpp
     ui/dialogs/SyncConflictDialog.h
     ui/pages/global/AppearancePage.h

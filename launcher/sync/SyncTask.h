@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "sync/core/InstanceLock.h"
+#include "sync/core/PlaySessions.h"
 #include "sync/core/PlaytimeLedger.h"
 #include "sync/core/SyncEngine.h"
 #include "tasks/Task.h"
