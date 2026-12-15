@@ -744,6 +744,8 @@ set(LOGIC_SOURCES
     sync/SyncSecrets.h
     sync/SyncTask.cpp
     sync/SyncTask.h
+    sync/SyncMetadata.cpp
+    sync/SyncMetadata.h
     sync/SyncManager.cpp
     sync/PlaytimeData.cpp
     sync/PlaytimeData.h

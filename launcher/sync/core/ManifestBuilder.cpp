@@ -64,6 +64,10 @@ QString CategoryRules::naturalCategory(const QString& rel) const
     const bool isTopFile = !g.contains('/');
     if (kExcludedGameDirs.contains(first))
         return {};
+    // Mod caches come before extra folders, so listing ".bobby" there doesn't sync it
+    // unless the cache itself is ticked.
+    if (!Cache::of(g).isEmpty())
+        return isTopFile ? QString() : Category::Caches;
 
     for (const auto& c : m_sel.customPaths)
         if (g == c || g.startsWith(c + "/"))
@@ -84,9 +88,26 @@ QString CategoryRules::naturalCategory(const QString& rel) const
     return {};
 }
 
+bool CategoryRules::cacheSelected(const QString& g, const SyncSelection& sel)
+{
+    const QString cache = Cache::of(g);
+    if (cache.isEmpty() || !sel.includeCaches.contains(cache))
+        return false;
+    if (Cache::isInWorld(g)) {
+        // follows the world: only when worlds sync and this world is chosen
+        if (!sel.categories.contains(Category::Saves))
+            return false;
+        if (!sel.worlds.isEmpty() && !sel.worlds.contains(worldOf(g)))
+            return false;
+    }
+    return true;
+}
+
 QString CategoryRules::classify(const QString& rel) const
 {
     const QString cat = naturalCategory(rel);
+    if (cat == Category::Caches)
+        return cacheSelected(rel.mid(m_game.size() + 1), m_sel) ? cat : QString();
     if (cat.isEmpty() || !m_sel.categories.contains(cat))
         return {};
     if (cat == Category::Saves && !m_sel.worlds.isEmpty()) {
@@ -110,6 +131,8 @@ bool CategoryRules::prunesDir(const QString& relDir) const
     }
     const QString g = relDir.mid(gamePrefix.size());
     const QString first = g.section('/', 0, 0);
+    if (!Cache::of(g).isEmpty())
+        return !cacheSelected(g, m_sel);
     for (const auto& c : m_sel.customPaths)
         if (g == c || g.startsWith(c + "/") || c.startsWith(g + "/"))
             return false;

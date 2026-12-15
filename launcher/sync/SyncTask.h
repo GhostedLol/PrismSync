@@ -28,6 +28,9 @@ struct SyncJob {
     bool releaseLock = false;
     bool publishPlaytime = true;
     qint64 deviceSeconds = 0;  // this PC's playtime for the instance
+    // Folders (relative to root) whose mods/packs are looked up on Modrinth/CurseForge
+    // first, so they sync as download links. Empty = skip the lookup.
+    QStringList metadataFolders;
 };
 
 struct SyncJobResult {
@@ -56,6 +59,7 @@ class SyncTask : public Task {
     void executeTask() override;
 
    private:
+    void startWorker();
     void run();
     std::shared_ptr<Sync::CloudBackend> m_backend;
     Sync::DeviceInfo m_device;
@@ -64,4 +68,5 @@ class SyncTask : public Task {
     SyncJobResult m_result;
     Sync::CancelToken m_cancel;
     class QThread* m_thread = nullptr;
+    Task::Ptr m_metadata;
 };

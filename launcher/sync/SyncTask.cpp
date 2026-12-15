@@ -5,6 +5,8 @@
 #include <QDir>
 #include <QThread>
 
+#include "SyncMetadata.h"
+
 using namespace Sync;
 
 SyncTask::SyncTask(std::unique_ptr<CloudBackend> backend, DeviceInfo device, int parallel, SyncJob job)
@@ -27,10 +29,34 @@ SyncTask::~SyncTask()
 bool SyncTask::abort()
 {
     m_cancel->store(true);
+    if (m_metadata) {
+        m_metadata->abort();
+        return true;
+    }
     return true;
 }
 
 void SyncTask::executeTask()
+{
+    if (!m_job.metadataFolders.isEmpty() && m_job.mode == SyncJob::Mode::Sync) {
+        auto md = makeShared<SyncMetadataTask>(m_job.root, m_job.metadataFolders);
+        m_metadata = md;
+        connect(md.get(), &Task::status, this, [this](const QString& s) { setStatus(s); });
+        connect(md.get(), &Task::finished, this, [this] {
+            m_metadata.reset();
+            if (m_cancel->load()) {
+                emitAborted();
+                return;
+            }
+            startWorker();
+        });
+        md->start();
+        return;
+    }
+    startWorker();
+}
+
+void SyncTask::startWorker()
 {
     setStatus(tr("Connecting to the cloud…"));
     m_thread = QThread::create([this] { run(); });

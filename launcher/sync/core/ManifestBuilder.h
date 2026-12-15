@@ -13,6 +13,7 @@ struct SyncSelection {
     QStringList categories;   // Category ids; Core is always added
     QStringList worlds;       // world folder names; empty = all worlds (when Saves is on)
     QStringList customPaths;  // paths relative to the game folder
+    QStringList includeCaches;  // Cache ids to sync; caches are skipped unless listed
 };
 
 // Decides which category (if any) a path belongs to. Paths are relative to the instance root.
@@ -29,6 +30,8 @@ class CategoryRules {
     bool selected(const QString& category) const { return m_sel.categories.contains(category); }
     static bool isAlwaysExcludedName(const QString& fileName);
     static QString worldOf(const QString& gameRelPath);  // "saves/W/x" -> "W"
+    // Whether a cache path (Cache::of non-empty) is synced under this selection.
+    static bool cacheSelected(const QString& gameRelPath, const SyncSelection& sel);
 
    private:
     QString m_game;

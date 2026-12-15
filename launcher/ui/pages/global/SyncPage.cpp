@@ -15,6 +15,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
@@ -27,6 +28,7 @@
 #include "settings/SettingsObject.h"
 #include "sync/SyncManager.h"
 #include "sync/SyncSecrets.h"
+#include "sync/core/CloudCleanup.h"
 #include "sync/core/Manifest.h"
 
 using namespace Sync;
@@ -175,6 +177,11 @@ SyncPage::SyncPage(QWidget* parent) : QWidget(parent)
     m_syncMemory = new QCheckBox(tr("Sync memory (RAM) settings too"));
     m_syncMemory->setToolTip(tr("Off by default because PCs often have different amounts of memory."));
     nl->addWidget(m_syncMemory);
+    m_modLinks = new QCheckBox(tr("Store mods and packs from Modrinth or CurseForge as a download list, not as files"));
+    m_modLinks->setToolTip(tr("Before syncing, mods without Prism metadata are looked up on Modrinth and CurseForge (like Check for "
+                              "updates does). Found ones are downloaded from there on your other PCs. Anything else is still "
+                              "uploaded as a file."));
+    nl->addWidget(m_modLinks);
     auto* linkAll = new QPushButton(tr("Sync all existing instances"));
     nl->addWidget(linkAll, 0, Qt::AlignLeft);
     connect(linkAll, &QPushButton::clicked, this, [this] {
@@ -207,7 +214,11 @@ SyncPage::SyncPage(QWidget* parent) : QWidget(parent)
     auto* refresh = new QPushButton(tr("Refresh"));
     auto* download = new QPushButton(tr("Download to this PC"));
     auto* remove = new QPushButton(tr("Remove from cloud…"));
+    auto* freeSpace = new QPushButton(tr("Free up cloud space…"));
+    freeSpace->setToolTip(tr("Find stored files no instance needs any more (for example mods now synced as download links) "
+                             "and delete them after you confirm."));
     btns->addWidget(refresh);
+    btns->addWidget(freeSpace);
     btns->addStretch();
     btns->addWidget(download);
     btns->addWidget(remove);
@@ -216,6 +227,7 @@ SyncPage::SyncPage(QWidget* parent) : QWidget(parent)
     lay->addStretch();
 
     connect(refresh, &QPushButton::clicked, this, [] { APPLICATION->sync()->refreshCloudList(); });
+    connect(freeSpace, &QPushButton::clicked, this, &SyncPage::freeUpSpace);
     connect(APPLICATION->sync(), &SyncManager::cloudListChanged, this, &SyncPage::fillCloudList);
     connect(download, &QPushButton::clicked, this, [this] {
         auto* item = m_cloudList->currentItem();
@@ -259,6 +271,7 @@ void SyncPage::load()
     m_afterExit->setChecked(s->get("SyncAfterExit").toBool());
     m_linkNew->setChecked(s->get("SyncLinkNewInstances").toBool());
     m_syncMemory->setChecked(s->get("SyncMemorySettings").toBool());
+    m_modLinks->setChecked(s->get("SyncModLinks").toBool());
     const auto cats = s->get("SyncDefaultCategories").toString().split(',');
     for (auto* cb : m_defaultCats)
         cb->setChecked(cats.contains(cb->property("cat").toString()));
@@ -309,6 +322,7 @@ bool SyncPage::apply()
     s->set("SyncAfterExit", m_afterExit->isChecked());
     s->set("SyncLinkNewInstances", m_linkNew->isChecked());
     s->set("SyncMemorySettings", m_syncMemory->isChecked());
+    s->set("SyncModLinks", m_modLinks->isChecked());
     QStringList cats;
     for (auto* cb : m_defaultCats)
         if (cb->isChecked())
@@ -394,4 +408,76 @@ void SyncPage::fillCloudList()
     const int only = mgr->cloudOnlyCount();
     m_cloudInfo->setText(only ? tr("%n instance(s) are in the cloud but not on this PC. Pick one and press Download.", "", only)
                               : tr("Every instance in the cloud is on this PC."));
+}
+
+void SyncPage::freeUpSpace()
+{
+    if (!apply())
+        return;
+    QString err;
+    auto backend = APPLICATION->sync()->makeBackend(&err);
+    if (!backend) {
+        QMessageBox::warning(this, tr("Free up cloud space"), err);
+        return;
+    }
+    // Runs work on a thread while a "please wait" dialog stays responsive.
+    auto runBusy = [this](const QString& text, const std::function<void()>& work) {
+        QProgressDialog busy(text, QString(), 0, 0, this);
+        busy.setWindowModality(Qt::WindowModal);
+        busy.setMinimumDuration(0);
+        busy.setCancelButton(nullptr);
+        busy.show();
+        QEventLoop loop;
+        auto* t = QThread::create(work);
+        connect(t, &QThread::finished, &loop, &QEventLoop::quit);
+        t->start();
+        loop.exec();
+        t->wait();
+        delete t;
+    };
+
+    Sync::Result r;
+    Sync::CleanupScan scan;
+    const QString me = APPLICATION->sync()->device().id;
+    runBusy(tr("Checking what's stored in the cloud…"), [&] {
+        r = backend->connect();
+        if (r.ok())
+            r = Sync::CloudCleanup::scan(*backend, me, scan);
+    });
+    if (!r.ok()) {
+        QMessageBox::warning(this, tr("Free up cloud space"), tr("Couldn't check the cloud:\n%1").arg(r.error));
+        return;
+    }
+    QLocale loc;
+    if (scan.unused.isEmpty()) {
+        QString text = tr("Nothing to clean up. Every stored file is still used.");
+        if (scan.recentSkipped > 0)
+            text += "\n\n" + tr("%n file(s) stopped being used in the last day. They are kept for now in case another PC is "
+                                  "still syncing; check again tomorrow.", "", scan.recentSkipped);
+        QMessageBox::information(this, tr("Free up cloud space"), text);
+        return;
+    }
+    QString text = tr("%n stored file(s) (%1) aren't used by any instance any more, for example mods that now sync as "
+                      "download links, or caches you stopped syncing.", "", scan.unused.size())
+                       .arg(loc.formattedDataSize(scan.unusedBytes));
+    text += "\n\n" + tr("Your instances, worlds and saved older versions keep everything they need (%1 stays).")
+                         .arg(loc.formattedDataSize(scan.keptBytes));
+    if (scan.recentSkipped > 0)
+        text += "\n" + tr("%n newer unused file(s) are kept for a day in case another PC is mid-sync.", "", scan.recentSkipped);
+    text += "\n\n" + tr("Delete the unused files from the cloud? This can't be undone.");
+    if (QMessageBox::question(this, tr("Free up cloud space"), text, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) !=
+        QMessageBox::Yes)
+        return;
+
+    int removed = 0;
+    qint64 bytes = 0;
+    runBusy(tr("Deleting unused files…"), [&] { r = Sync::CloudCleanup::removeUnused(*backend, scan, &removed, &bytes); });
+    if (!r.ok()) {
+        QMessageBox::warning(this, tr("Free up cloud space"),
+                             tr("Stopped: %1\n\n%n file(s) were deleted before that.", "", removed).arg(r.error));
+        return;
+    }
+    QMessageBox::information(this, tr("Free up cloud space"),
+                             tr("Deleted %n file(s) and freed %1.", "", removed).arg(loc.formattedDataSize(bytes)));
+    APPLICATION->sync()->refreshCloudList();
 }

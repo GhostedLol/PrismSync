@@ -35,6 +35,7 @@ class InstanceSyncPage : public QWidget, public BasePage {
     QCheckBox* m_linked;
     QGroupBox* m_what;
     QList<QCheckBox*> m_cats;
+    QList<QCheckBox*> m_caches;
     QCheckBox* m_saves;
     QRadioButton* m_allWorlds;
     QRadioButton* m_someWorlds;

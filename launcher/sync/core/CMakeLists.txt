@@ -27,6 +27,7 @@ set(PRISMSYNC_CORE_SOURCES
     PlaySessions.h PlaySessions.cpp
     PlaytimeStats.h PlaytimeStats.cpp
     InstanceLock.h InstanceLock.cpp
+    CloudCleanup.h CloudCleanup.cpp
     RemoteLayout.h
     SyncEngine.h SyncEngine.cpp
 )

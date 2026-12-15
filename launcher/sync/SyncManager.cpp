@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "SyncManager.h"
+#include "SyncMetadata.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -12,6 +13,7 @@
 #include <QTimer>
 #include <QUuid>
 
+#include "Application.h"
 #include "BaseInstance.h"
 #include "FileSystem.h"
 #include "InstanceList.h"
@@ -106,6 +108,7 @@ void SyncManager::registerSettings(SettingsObject* s)
     s->registerSetting("SyncDefaultCategories", Category::defaults().join(','));
     s->registerSetting("SyncMemorySettings", false);
     s->registerSetting("SyncParallel", 4);
+    s->registerSetting("SyncModLinks", true);
 }
 
 void SyncManager::registerInstanceSettings(SettingsObject* s)
@@ -115,6 +118,7 @@ void SyncManager::registerInstanceSettings(SettingsObject* s)
     s->registerSetting("SyncCategories", "");
     s->registerSetting("SyncWorlds", "");
     s->registerSetting("SyncCustomPaths", "");
+    s->registerSetting("SyncIncludeCaches", "");
     s->registerSetting("SyncPlaytimeOthers", 0);
 }
 
@@ -245,6 +249,7 @@ SyncSelection SyncManager::selection(BaseInstance* inst) const
     sel.categories.removeAll(QStringLiteral("none"));
     sel.worlds = inst->settings()->get("SyncWorlds").toString().split('\n', Qt::SkipEmptyParts);
     sel.customPaths = inst->settings()->get("SyncCustomPaths").toString().split('\n', Qt::SkipEmptyParts);
+    sel.includeCaches = splitList(inst->settings()->get("SyncIncludeCaches").toString());
     return sel;
 }
 
@@ -255,6 +260,7 @@ void SyncManager::setSelection(BaseInstance* inst, const SyncSelection& sel)
     inst->settings()->set("SyncCategories", cats.isEmpty() ? QStringLiteral("none") : cats.join(','));
     inst->settings()->set("SyncWorlds", sel.worlds.join('\n'));
     inst->settings()->set("SyncCustomPaths", sel.customPaths.join('\n'));
+    inst->settings()->set("SyncIncludeCaches", sel.includeCaches.join(','));
 }
 
 QVariantMap SyncManager::readCfg(BaseInstance* inst) const
@@ -306,6 +312,12 @@ SyncJob SyncManager::makeJob(BaseInstance* inst) const
     job.selection = selection(inst);
     job.cfg = readCfg(inst);
     job.deviceSeconds = inst->settings()->get("totalTimePlayed").toLongLong();
+    // Look mods up on Modrinth/CurseForge so they sync as links (Prism's own lookup).
+    if (m_settings->get("SyncModLinks").toBool() && !APPLICATION->settings()->get("ModMetadataDisabled").toBool()) {
+        const QString gameDir = job.gameDir.isEmpty() ? ManifestBuilder::detectGameDir(job.root) : job.gameDir;
+        job.metadataFolders = SyncMetadataTask::foldersFor(gameDir, job.selection.categories.contains(Category::Mods),
+                                                           job.selection.categories.contains(Category::Packs));
+    }
     return job;
 }
 
@@ -398,7 +410,7 @@ void SyncManager::applyResult(BaseInstance* inst, const SyncJobResult& res)
             const auto cur = selection(inst);
             if (QSet<QString>(cur.categories.begin(), cur.categories.end()) !=
                     QSet<QString>(rep.selection.categories.begin(), rep.selection.categories.end()) || cur.worlds != rep.selection.worlds ||
-                cur.customPaths != rep.selection.customPaths)
+                cur.customPaths != rep.selection.customPaths || cur.includeCaches != rep.selection.includeCaches)
                 setSelection(inst, rep.selection);
             info.pendingPlan = {};
             info.lastSync = QDateTime::currentMSecsSinceEpoch();
@@ -731,6 +743,7 @@ void SyncManager::downloadCloudInstance(const QString& uuid, QWidget* parent)
     ini.set("SyncCategories", cats.isEmpty() ? QStringLiteral("none") : cats.join(','));
     ini.set("SyncWorlds", res.report.selection.worlds.join('\n'));
     ini.set("SyncCustomPaths", res.report.selection.customPaths.join('\n'));
+    ini.set("SyncIncludeCaches", res.report.selection.includeCaches.join(','));
     if (!ini.contains("InstanceType"))
         ini.set("InstanceType", "OneSix");
     ini.saveFile(cfgPath);

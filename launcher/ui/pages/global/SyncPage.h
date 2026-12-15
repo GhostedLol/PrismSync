@@ -31,6 +31,7 @@ class SyncPage : public QWidget, public BasePage {
     void testConnection();
     void fillCloudList();
     void updateProviderFields();
+    void freeUpSpace();
 
     QCheckBox* m_enabled;
     QComboBox* m_provider;
@@ -51,6 +52,7 @@ class SyncPage : public QWidget, public BasePage {
     QCheckBox* m_afterExit;
     QCheckBox* m_linkNew;
     QCheckBox* m_syncMemory;
+    QCheckBox* m_modLinks;
     QList<QCheckBox*> m_defaultCats;
     QTreeWidget* m_cloudList;
     QLabel* m_cloudInfo;

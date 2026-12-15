@@ -131,6 +131,19 @@ InstanceSyncPage::InstanceSyncPage(MinecraftInstance* inst, QWidget* parent) : Q
     m_custom->setPlaceholderText("journeymap/data\nschematics");
     m_custom->setMaximumHeight(80);
     wl->addWidget(m_custom);
+    auto* cacheLabel = new QLabel(tr("Mod caches. They can be several GB and the mods rebuild them, so they're skipped unless you tick them:"));
+    cacheLabel->setWordWrap(true);
+    wl->addWidget(cacheLabel);
+    auto* cacheRow = new QHBoxLayout;
+    for (const auto& c : Cache::all()) {
+        auto* cb = new QCheckBox(Cache::displayName(c));
+        cb->setProperty("cache", c);
+        cb->setToolTip(Cache::description(c));
+        m_caches << cb;
+        cacheRow->addWidget(cb);
+    }
+    cacheRow->addStretch();
+    wl->addLayout(cacheRow);
     lay->addWidget(m_what);
 
     auto* pt = new QGroupBox(tr("Playtime on each PC"));
@@ -192,6 +205,8 @@ void InstanceSyncPage::load()
             m_worlds->addItem(item);
         }
     m_custom->setPlainText(sel.customPaths.join('\n'));
+    for (auto* cb : m_caches)
+        cb->setChecked(sel.includeCaches.contains(cb->property("cache").toString()));
     refreshState();
     updateEnabled();
 }
@@ -266,9 +281,12 @@ bool InstanceSyncPage::apply()
     }
     if (!sel.customPaths.isEmpty())
         sel.categories << Category::Custom;
+    for (auto* cb : m_caches)
+        if (cb->isChecked())
+            sel.includeCaches << cb->property("cache").toString();
     const auto old = mgr->selection(m_inst);
     const bool changed = QSet<QString>(old.categories.begin(), old.categories.end()) != QSet<QString>(sel.categories.begin(), sel.categories.end()) ||
-                         old.worlds != sel.worlds || old.customPaths != sel.customPaths;
+                         old.worlds != sel.worlds || old.customPaths != sel.customPaths || old.includeCaches != sel.includeCaches;
     if (changed)
         mgr->setSelection(m_inst, sel);
     if (m_linked->isChecked() != mgr->isLinked(m_inst))

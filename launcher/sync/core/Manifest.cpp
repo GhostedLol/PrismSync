@@ -36,7 +36,66 @@ QString Category::displayName(const QString& id)
         return QCoreApplication::translate("Sync", "Screenshots");
     if (id == Custom)
         return QCoreApplication::translate("Sync", "Extra folders");
+    if (id == Caches)
+        return QCoreApplication::translate("Sync", "Mod caches");
     return id;
+}
+
+QStringList Cache::all()
+{
+    return { DistantHorizons, Bobby, Voxy };
+}
+
+QString Cache::displayName(const QString& id)
+{
+    if (id == DistantHorizons)
+        return QCoreApplication::translate("Sync", "Distant Horizons LOD data");
+    if (id == Bobby)
+        return QCoreApplication::translate("Sync", "Bobby chunk cache");
+    if (id == Voxy)
+        return QCoreApplication::translate("Sync", "Voxy LOD data");
+    return id;
+}
+
+QString Cache::description(const QString& id)
+{
+    if (id == DistantHorizons)
+        return QCoreApplication::translate("Sync", "Distant_Horizons_server_data and DistantHorizons files in each world's data folder.");
+    if (id == Bobby)
+        return QCoreApplication::translate("Sync", "The .bobby folder.");
+    if (id == Voxy)
+        return QCoreApplication::translate("Sync", "The .voxy folder and voxy folders inside worlds.");
+    return {};
+}
+
+QString Cache::of(const QString& g)
+{
+    const QString first = g.section('/', 0, 0);
+    if (first.compare("Distant_Horizons_server_data", Qt::CaseInsensitive) == 0)
+        return DistantHorizons;
+    if (first.compare(".bobby", Qt::CaseInsensitive) == 0)
+        return Bobby;
+    if (first.compare(".voxy", Qt::CaseInsensitive) == 0)
+        return Voxy;
+    if (first == "saves") {
+        // saves/<world>/data/DistantHorizons... and saves/<world>/voxy...
+        const QString inWorld = g.section('/', 2);
+        if (inWorld.isEmpty())
+            return {};
+        if (inWorld.section('/', 0, 0).compare("voxy", Qt::CaseInsensitive) == 0)
+            return Voxy;
+        if (inWorld.section('/', 0, 0) == "data") {
+            const QString name = inWorld.section('/', 1, 1);
+            if (name.startsWith("DistantHorizons", Qt::CaseInsensitive) || name.startsWith("Distant_Horizons", Qt::CaseInsensitive))
+                return DistantHorizons;
+        }
+    }
+    return {};
+}
+
+bool Cache::isInWorld(const QString& g)
+{
+    return g.startsWith("saves/") && !of(g).isEmpty();
 }
 
 QJsonObject DownloadRef::toJson() const
@@ -109,6 +168,7 @@ QJsonObject Manifest::toJson() const
         { "categories", QJsonArray::fromStringList(categories) },
         { "worlds", QJsonArray::fromStringList(worlds) },
         { "customPaths", QJsonArray::fromStringList(customPaths) },
+        { "includeCaches", QJsonArray::fromStringList(includeCaches) },
         { "instanceCfg", QJsonObject::fromVariantMap(instanceCfg) },
         { "files", fo },
     };
@@ -141,6 +201,7 @@ Manifest Manifest::fromJson(const QJsonObject& o)
     m.categories = toStringList(o.value("categories"));
     m.worlds = toStringList(o.value("worlds"));
     m.customPaths = toStringList(o.value("customPaths"));
+    m.includeCaches = toStringList(o.value("includeCaches"));
     m.instanceCfg = o.value("instanceCfg").toObject().toVariantMap();
     const auto fo = o.value("files").toObject();
     for (auto it = fo.begin(); it != fo.end(); ++it)

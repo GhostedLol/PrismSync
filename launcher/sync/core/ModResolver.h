@@ -21,6 +21,8 @@ class ModResolver {
     // Verify `data` against a download reference's own hash.
     static bool verify(const DownloadRef& ref, const QByteArray& data);
     static QString hashFile(const QString& path, const QString& format);
+    // File names that Prism metadata in <folderPath>/.index describes.
+    static QSet<QString> describedFiles(const QString& folderPath);
 
    private:
     struct Meta {

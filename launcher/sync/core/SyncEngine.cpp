@@ -35,10 +35,10 @@ bool selEqual(const SyncSelection& a, const SyncSelection& b)
         return l;
     };
     return norm(a.categories) == norm(b.categories) && norm(a.worlds) == norm(b.worlds) &&
-           norm(a.customPaths) == norm(b.customPaths);
+           norm(a.customPaths) == norm(b.customPaths) && norm(a.includeCaches) == norm(b.includeCaches);
 }
 
-SyncSelection selOf(const Manifest& m) { return { m.categories, m.worlds, m.customPaths }; }
+SyncSelection selOf(const Manifest& m) { return { m.categories, m.worlds, m.customPaths, m.includeCaches }; }
 
 void withCore(SyncSelection& s)
 {
@@ -316,13 +316,22 @@ Result SyncEngine::downloadToStaging(const QList<PlanItem>& items, const QString
             BlockingHttp http;
             http.setCancelToken(m_cancel);
             auto resp = http.send("GET", QUrl(e.download.url));
+            Result linkErr;
             if (resp.status != 200)
-                return Result::fail(Status::Error, QStringLiteral("Couldn't download %1 from %2 (%3)")
-                                                       .arg(QFileInfo(e.path).fileName(), QUrl(e.download.url).host(),
-                                                            resp.status ? QString::number(resp.status) : resp.networkError));
-            if (!ModResolver::verify(e.download, resp.body) || sha256Hex(resp.body) != e.sha256)
-                return Result::fail(Status::Error, "The downloaded copy of " + QFileInfo(e.path).fileName() + " didn't match");
-            data = resp.body;
+                linkErr = Result::fail(Status::Error, QStringLiteral("Couldn't download %1 from %2 (%3)")
+                                                          .arg(QFileInfo(e.path).fileName(), QUrl(e.download.url).host(),
+                                                               resp.status ? QString::number(resp.status) : resp.networkError));
+            else if (!ModResolver::verify(e.download, resp.body) || sha256Hex(resp.body) != e.sha256)
+                linkErr = Result::fail(Status::Error, "The downloaded copy of " + QFileInfo(e.path).fileName() + " didn't match");
+            else
+                data = resp.body;
+            if (!linkErr.ok()) {
+                if (m_cancel && m_cancel->load())
+                    return Result::fail(Status::Cancelled, {});
+                // An older copy of the file may still be in the cloud (synced before links were used).
+                if (!m_blobs.download(b, e.sha256, data).ok())
+                    return linkErr;
+            }
         } else {
             auto res = m_blobs.download(b, e.sha256, data);
             if (!res.ok()) {
@@ -590,6 +599,7 @@ SyncReport SyncEngine::syncOnce(InstanceContext& ctx, const ProgressFn& progress
     next.categories = eff.categories;
     next.worlds = eff.worlds;
     next.customPaths = eff.customPaths;
+    next.includeCaches = eff.includeCaches;
     next.instanceCfg = plan.mergedCfg;
     next.files = SyncPlanner::finalFiles(plan, local);
     if (!next.worlds.isEmpty())
@@ -600,10 +610,26 @@ SyncReport SyncEngine::syncOnce(InstanceContext& ctx, const ProgressFn& progress
                     next.worlds << w;
             }
 
+    // Mods are stored as download links where Prism's metadata allows it. Keep a link the
+    // cloud already has for the same file (this PC may not have looked it up yet), and
+    // rewrite the cloud list when this PC found links the cloud didn't have, so old
+    // copies of those files stop being needed.
+    bool linksAdded = false;
+    for (auto it = next.files.begin(); it != next.files.end(); ++it) {
+        auto& e = it.value();
+        const auto rit = remote.files.constFind(it.key());
+        if (rit == remote.files.cend() || rit->sha256 != e.sha256)
+            continue;
+        if (!e.download.isValid() && rit->download.isValid())
+            e.download = rit->download;
+        else if (e.download.isValid() && !rit->download.isValid())
+            linksAdded = true;
+    }
+
     const bool selChanged = !remoteExists || !selEqual(eff, selOf(remote));
     // Files of categories that were dropped from the selection leave the cloud.
     const bool droppedFiles = remote.files.size() != r2.files.size();
-    const bool needWrite = plan.remoteChanges() || selChanged || droppedFiles || remote.name != ctx.name;
+    const bool needWrite = plan.remoteChanges() || selChanged || droppedFiles || linksAdded || remote.name != ctx.name;
 
     if (!needWrite && !plan.localChanges()) {
         // Nothing to move. Record the base if this is the first time.

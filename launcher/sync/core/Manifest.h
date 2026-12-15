@@ -19,10 +19,28 @@ inline const QString Packs = "packs";
 inline const QString Saves = "saves";
 inline const QString Screenshots = "screenshots";
 inline const QString Custom = "custom";
+// Rebuildable mod caches (Distant Horizons, Bobby, Voxy). Never in a selection's
+// category list; each cache is switched on with SyncSelection::includeCaches.
+inline const QString Caches = "caches";
 QStringList all();
 QStringList defaults();  // what a new instance syncs unless the user changes it
 QString displayName(const QString& id);
 }  // namespace Category
+
+// Large caches that mods rebuild by themselves. Skipped unless the user ticks them.
+namespace Cache {
+inline const QString DistantHorizons = "distanthorizons";
+inline const QString Bobby = "bobby";
+inline const QString Voxy = "voxy";
+QStringList all();
+QString displayName(const QString& id);
+QString description(const QString& id);
+// Which cache a path inside the game folder belongs to ("" if none).
+// Works for files and folders, e.g. ".bobby/x" or "saves/W/data/DistantHorizons.sqlite".
+QString of(const QString& gameRelPath);
+// True for caches that live inside a world folder.
+bool isInWorld(const QString& gameRelPath);
+}  // namespace Cache
 
 // A way to fetch a file from its original source instead of storing it.
 struct DownloadRef {
@@ -65,6 +83,7 @@ struct Manifest {
     QStringList categories;
     QStringList worlds;  // empty with saves on = all worlds
     QStringList customPaths;
+    QStringList includeCaches;  // Cache ids the user chose to sync (default: none)
     QVariantMap instanceCfg;  // synced instance.cfg keys
     QMap<QString, FileEntry> files;
 

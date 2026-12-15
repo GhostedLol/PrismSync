@@ -8,13 +8,42 @@ between PCs and counts playtime across all of them. It is not made or supported 
 | Part | Default | Notes |
 |---|---|---|
 | Version, mod loader, instance settings | always | Minecraft itself is never uploaded; each PC downloads it |
-| Mods | on | Mods from Modrinth or CurseForge (packwiz `.index`) are stored as a link and downloaded on the other PC |
+| Mods | on | Stored as a download list where possible, see [Mods as a download list](#mods-as-a-download-list) |
 | Config files | on | `config/`, `defaultconfigs/` |
 | Game options | on | `options.txt` and similar |
 | Resource and shader packs | on | |
 | Worlds | off | Pick all worlds or only some. Worlds can be large |
 | Screenshots | off | |
 | Other files | off | Any extra paths you list in the instance's Sync tab |
+| Mod caches | off | Distant Horizons, Bobby and Voxy data. Tick each one in the instance's Sync tab to sync it |
+
+### Mods as a download list
+
+Mods, resource packs and shader packs that Prism can download from Modrinth or CurseForge are not uploaded.
+The cloud only keeps their entry in Prism's own metadata (`mods/.index/*.pw.toml`), and the other PC downloads the
+exact same file from Modrinth or CurseForge and checks its hash.
+
+Before each sync, files without Prism metadata (for example from an imported modpack, or dropped in by hand)
+are looked up on Modrinth and then CurseForge with Prism's own lookup, the same one **Check for updates** uses. Found
+ones get normal Prism metadata. Anything not found, or that CurseForge doesn't allow other apps to download, is
+still uploaded as a file. Files that weren't found are looked up again after a week, or sooner if they change.
+Turn this off under **Settings > Sync > New instances**; it also follows Prism's "Keep track of mod metadata" setting.
+
+If a download link stops working, the other PC falls back to a stored copy when one is still in the cloud.
+
+### Mod caches
+
+Distant Horizons (`Distant_Horizons_server_data/` and `DistantHorizons*` files in each world's `data/` folder),
+Bobby (`.bobby/`) and Voxy (`.voxy/` and `voxy/` in worlds) keep caches that can be several GB. The mods rebuild
+them, so they are skipped unless ticked. Caches inside a world only sync with that world.
+
+### Freeing cloud space
+
+**Settings > Sync > Free up cloud space…** lists stored files that no instance needs any more, such as mods
+uploaded before they synced as links or caches you stopped syncing, and deletes them only after you confirm.
+It keeps everything current instances and their saved older versions need, keeps files that became unused in
+the last day (another PC may be mid-sync), stops if another PC is playing, and deletes nothing if an instance
+synced while it was checking. Update PrismSync on every PC before using it.
 
 Settings that only make sense on one PC never sync: Java path and version, memory (unless you turn it on),
 launch commands, window size, native library tweaks, and the instance's own playtime counter.

@@ -99,6 +99,25 @@ void ModResolver::loadFolder(const QString& relFolder)
     }
 }
 
+QSet<QString> ModResolver::describedFiles(const QString& folderPath)
+{
+    QSet<QString> out;
+    QDir idx(folderPath + "/.index");
+    if (!idx.exists())
+        return out;
+    for (const auto& name : idx.entryList({ "*.pw.toml" }, QDir::Files)) {
+        try {
+            auto table = toml::parse_file(idx.absoluteFilePath(name).toStdString());
+            auto fname = QString::fromStdString(table["filename"].value_or(std::string()));
+            if (!fname.isEmpty())
+                out.insert(fname);
+        } catch (const std::exception&) {
+            continue;
+        }
+    }
+    return out;
+}
+
 void ModResolver::resolve(Manifest& m)
 {
     for (auto it = m.files.begin(); it != m.files.end(); ++it) {
@@ -115,7 +134,11 @@ void ModResolver::resolve(Manifest& m)
         if (folder.count('/') != 1)
             continue;
         loadFolder(folder);
-        auto meta = m_byFile.constFind(e.path);
+        // Prism's metadata names the enabled file; a disabled mod is "<file>.disabled".
+        QString key = e.path;
+        if (key.endsWith(".disabled"))
+            key.chop(9);
+        auto meta = m_byFile.constFind(key);
         if (meta == m_byFile.cend() || meta->ref.url.isEmpty() || meta->ref.hash.isEmpty())
             continue;
         const auto local = hashFile(m_root + "/" + e.path, meta->ref.hashFormat);

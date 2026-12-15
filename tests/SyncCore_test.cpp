@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // PrismSync: tests for the sync core, run against a local folder "cloud".
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
 
 #include "sync/core/BlobStore.h"
+#include "sync/core/CloudCleanup.h"
 #include "sync/core/InstanceLock.h"
 #include "sync/core/ManifestBuilder.h"
 #include "sync/core/ModResolver.h"
 #include "sync/core/PlaytimeLedger.h"
+#include "sync/core/RemoteLayout.h"
 #include "sync/core/SyncEngine.h"
 #include "sync/core/SyncPlanner.h"
 #include "sync/core/backends/KoofrBackend.h"
@@ -67,6 +70,29 @@ InstanceContext ctxFor(const QString& root, QVariantMap* cfg = nullptr)
         };
     }
     return c;
+}
+QString pwToml(const QString& file, const QByteArray& content, const QString& url)
+{
+    const QString sha1 = QCryptographicHash::hash(content, QCryptographicHash::Sha1).toHex();
+    return QStringLiteral("name = \"%1\"\nfilename = \"%1\"\n[download]\nurl = \"%2\"\nhash-format = \"sha1\"\nhash = \"%3\"\n"
+                          "[update.modrinth]\nmod-id = \"abc\"\nversion = \"v1\"\n")
+        .arg(file, url, sha1);
+}
+QString shaOf(const QByteArray& d)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(d, QCryptographicHash::Sha256).toHex());
+}
+// Makes every stored blob look old enough for clean-up.
+void ageBlobs(const QString& cloudRoot)
+{
+    const auto old = QDateTime::currentDateTime().addDays(-3);
+    QDir blobs(cloudRoot + "/blobs");
+    for (const auto& sub : blobs.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+        for (const auto& f : QDir(blobs.filePath(sub)).entryInfoList(QDir::Files)) {
+            QFile file(f.absoluteFilePath());
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(old, QFileDevice::FileModificationTime));
+        }
 }
 }  // namespace
 
@@ -256,6 +282,221 @@ class SyncCoreTest : public QObject {
         QVERIFY(!m.files.value(".minecraft/mods/custom.jar").download.isValid());
         QVERIFY(ModResolver::verify(e.download, jar));
         QVERIFY(!ModResolver::verify(e.download, "other"));
+    }
+
+
+    void cacheRules()
+    {
+        SyncSelection sel{ Category::defaults() + QStringList{ Category::Saves }, {}, { ".bobby" } };
+        sel.categories << Category::Custom;
+        CategoryRules r(".minecraft", sel);
+        QCOMPARE(r.classify(".minecraft/saves/W/level.dat"), Category::Saves);
+        QCOMPARE(r.classify(".minecraft/saves/W/data/DistantHorizons.sqlite"), QString());
+        QCOMPARE(r.classify(".minecraft/saves/W/data/raids.dat"), Category::Saves);
+        QCOMPARE(r.classify(".minecraft/Distant_Horizons_server_data/srv/DistantHorizons.sqlite"), QString());
+        QCOMPARE(r.classify(".minecraft/.bobby/srv/0/x.mca"), QString());  // listed as extra folder, still skipped
+        QVERIFY(r.prunesDir(".minecraft/.bobby"));
+        QVERIFY(r.prunesDir(".minecraft/saves/W/data/DistantHorizons"));
+        QVERIFY(!r.prunesDir(".minecraft/saves/W/data"));
+
+        sel.includeCaches = { Cache::DistantHorizons, Cache::Bobby };
+        CategoryRules on(".minecraft", sel);
+        QCOMPARE(on.classify(".minecraft/saves/W/data/DistantHorizons.sqlite"), Category::Caches);
+        QCOMPARE(on.classify(".minecraft/.bobby/srv/0/x.mca"), Category::Caches);
+        QVERIFY(!on.prunesDir(".minecraft/.bobby"));
+        QCOMPARE(on.classify(".minecraft/.voxy/a"), QString());
+        // world caches follow the world selection
+        sel.worlds = { "Other" };
+        CategoryRules other(".minecraft", sel);
+        QCOMPARE(other.classify(".minecraft/saves/W/data/DistantHorizons.sqlite"), QString());
+    }
+
+    void modResolverDisabledFile()
+    {
+        QTemporaryDir tmp;
+        const QString root = tmp.path();
+        const QByteArray jar = "mod bytes";
+        writeFile(root + "/.minecraft/mods/a.jar.disabled", jar);
+        writeFile(root + "/.minecraft/mods/.index/a.pw.toml", pwToml("a.jar", jar, "https://cdn.modrinth.com/a.jar").toUtf8());
+        Manifest m;
+        ManifestBuilder b(root, ".minecraft", { Category::defaults(), {}, {} });
+        QVERIFY(b.build(m));
+        ModResolver(root).resolve(m);
+        QVERIFY(m.files.value(".minecraft/mods/a.jar.disabled").download.isValid());
+        QVERIFY(ModResolver::describedFiles(root + "/.minecraft/mods").contains("a.jar"));
+    }
+
+    // A mod uploaded as a file earlier becomes a link once metadata exists; the cloud list
+    // is rewritten, the other PC still gets the file (from the old copy if the link fails),
+    // and clean-up then frees the old copy.
+    void migrateModsToLinks()
+    {
+        QTemporaryDir cloudDir, aDir, bDir;
+        const QString cloudRoot = cloudDir.path() + "/PrismSync";
+        auto backend = std::make_shared<LocalFolderBackend>(cloudRoot);
+        QVERIFY(backend->connect().ok());
+        const QString A = aDir.path(), B = bDir.path();
+        const QByteArray jar = "a mod from modrinth";
+        writeFile(A + "/mmc-pack.json", "{}");
+        writeFile(A + "/.minecraft/mods/m.jar", jar);
+        writeFile(A + "/.minecraft/config/c.toml", "x=1");
+        SyncEngine engA(backend, { "devA", "Desktop" }, 2);
+        SyncEngine engB(backend, { "devB", "Laptop" }, 2);
+        auto ca = ctxFor(A);
+        auto cb = ctxFor(B);
+        auto r = engA.sync(ca);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        const QString blob = cloudRoot + "/" + BlobStore::pathFor(shaOf(jar));
+        QVERIFY(QFileInfo::exists(blob));
+
+        // Metadata appears (as Prism's lookup would write it). The link can't be reached here.
+        const QString deadUrl = "http://127.0.0.1:9/m.jar";
+        writeFile(A + "/.minecraft/mods/.index/m.pw.toml", pwToml("m.jar", jar, deadUrl).toUtf8());
+        r = engA.sync(ca);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        Manifest remote;
+        QString etag;
+        bool exists = false;
+        QVERIFY(SyncEngine::fetchManifest(*backend, ca.uuid, remote, etag, exists).ok());
+        QVERIFY(remote.files.value(".minecraft/mods/m.jar").download.isValid());
+
+        // A cloud list without the link (written by a PC that hasn't looked it up) gets it
+        // back on the next sync even when no file changed.
+        remote.files[".minecraft/mods/m.jar"].download = {};
+        QVERIFY(backend->put(Remote::manifest(ca.uuid), remote.toBytes()).ok());
+        r = engA.sync(ca);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(r.outcome, SyncReport::Outcome::Synced);
+        QVERIFY(SyncEngine::fetchManifest(*backend, ca.uuid, remote, etag, exists).ok());
+        QVERIFY(remote.files.value(".minecraft/mods/m.jar").download.isValid());
+
+        // B gets the mod from the old stored copy, because the link fails
+        r = engB.sync(cb);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(readFile(B + "/.minecraft/mods/m.jar"), jar);
+
+        // Clean-up: the jar's old copy is only in history and has a link now -> unused.
+        // The config file stays needed.
+        CleanupScan scan;
+        QVERIFY(CloudCleanup::scan(*backend, "devA", scan).ok());
+        QVERIFY(scan.unused.isEmpty());      // too new yet
+        QVERIFY(scan.recentSkipped >= 1);
+        ageBlobs(cloudRoot);
+        QVERIFY(CloudCleanup::scan(*backend, "devA", scan).ok());
+        QCOMPARE(scan.unused.size(), 1);
+        QCOMPARE(scan.unused[0].path, BlobStore::pathFor(shaOf(jar)));
+        QVERIFY(QFileInfo::exists(cloudRoot + "/" + BlobStore::pathFor(shaOf("x=1"))));
+
+        // Something synced in between -> nothing deleted
+        writeFile(A + "/.minecraft/config/c2.toml", "y=2");
+        QVERIFY(engA.sync(ca).ok());
+        int removed = -1;
+        qint64 bytes = 0;
+        QCOMPARE(CloudCleanup::removeUnused(*backend, scan, &removed, &bytes).status, Status::Conflict);
+        QVERIFY(QFileInfo::exists(blob));
+
+        ageBlobs(cloudRoot);
+        QVERIFY(CloudCleanup::scan(*backend, "devA", scan).ok());
+        QCOMPARE(scan.unused.size(), 1);
+        QVERIFY(CloudCleanup::removeUnused(*backend, scan, &removed, &bytes).ok());
+        QCOMPARE(removed, 1);
+        QVERIFY(!QFileInfo::exists(blob));
+        QVERIFY(QFileInfo::exists(cloudRoot + "/" + BlobStore::pathFor(shaOf("x=1"))));
+        QVERIFY(QFileInfo::exists(cloudRoot + "/" + BlobStore::pathFor(shaOf("y=2"))));
+
+        // Another PC holding the instance blocks clean-up
+        LockInfo other{ "devB", "Laptop", QDateTime::currentMSecsSinceEpoch(), QDateTime::currentMSecsSinceEpoch() };
+        QCOMPARE(InstanceLock::acquire(*backend, ca.uuid, other, nullptr, nullptr), InstanceLock::Outcome::Acquired);
+        QCOMPARE(CloudCleanup::scan(*backend, "devA", scan).status, Status::Conflict);
+    }
+
+    // Distant Horizons data that an older version synced as part of a world leaves the
+    // cloud list without being deleted on either PC.
+    void cachesDropOutWithoutDeleting()
+    {
+        QTemporaryDir cloudDir, aDir, bDir;
+        const QString cloudRoot = cloudDir.path() + "/PrismSync";
+        auto backend = std::make_shared<LocalFolderBackend>(cloudRoot);
+        QVERIFY(backend->connect().ok());
+        const QString A = aDir.path(), B = bDir.path();
+        writeFile(A + "/mmc-pack.json", "{}");
+        writeFile(A + "/.minecraft/saves/W/level.dat", "world");
+        writeFile(A + "/.minecraft/saves/W/data/DistantHorizons.sqlite", "lods");
+        SyncEngine engA(backend, { "devA", "Desktop" }, 2);
+        SyncEngine engB(backend, { "devB", "Laptop" }, 2);
+        auto ca = ctxFor(A);
+        auto cb = ctxFor(B);
+        ca.selection.categories << Category::Saves;
+        ca.selection.includeCaches = { Cache::DistantHorizons };  // behaves like the old version
+        QVERIFY(engA.sync(ca).ok());
+        auto first = engB.sync(cb);
+        QVERIFY(first.ok());
+        cb.selection = first.selection;  // the app stores the selection in effect
+        QCOMPARE(readFile(B + "/.minecraft/saves/W/data/DistantHorizons.sqlite"), QByteArray("lods"));
+
+        // Simulate the old manifest: the cache stored as a world file.
+        {
+            Manifest m;
+            QString etag;
+            bool exists = false;
+            QVERIFY(SyncEngine::fetchManifest(*backend, ca.uuid, m, etag, exists).ok());
+            m.files[".minecraft/saves/W/data/DistantHorizons.sqlite"].category = Category::Saves;
+            m.includeCaches.clear();
+            QVERIFY(backend->put(Remote::manifest(ca.uuid), m.toBytes()).ok());
+        }
+        ca.selection.includeCaches.clear();
+        auto r = engA.sync(ca);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        r = engB.sync(cb);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QVERIFY(r.selection.includeCaches.isEmpty());
+        QVERIFY(r.selection.categories.contains(Category::Saves));
+        Manifest m;
+        QString etag;
+        bool exists = false;
+        QVERIFY(SyncEngine::fetchManifest(*backend, ca.uuid, m, etag, exists).ok());
+        QVERIFY(!m.files.contains(".minecraft/saves/W/data/DistantHorizons.sqlite"));
+        QVERIFY(m.files.contains(".minecraft/saves/W/level.dat"));
+        QCOMPARE(readFile(A + "/.minecraft/saves/W/data/DistantHorizons.sqlite"), QByteArray("lods"));
+        QCOMPARE(readFile(B + "/.minecraft/saves/W/data/DistantHorizons.sqlite"), QByteArray("lods"));
+
+        // Clean-up treats the cache copy as unused even though history still lists it.
+        ageBlobs(cloudRoot);
+        CleanupScan scan;
+        QVERIFY(CloudCleanup::scan(*backend, "devA", scan).ok());
+        QCOMPARE(scan.unused.size(), 1);
+        QCOMPARE(scan.unused[0].path, BlobStore::pathFor(shaOf("lods")));
+    }
+
+    void linkDownload()
+    {
+        const QString base = qEnvironmentVariable("PRISMSYNC_TEST_HTTP_URL");  // serves PRISMSYNC_TEST_HTTP_DIR
+        const QString dir = qEnvironmentVariable("PRISMSYNC_TEST_HTTP_DIR");
+        if (base.isEmpty() || dir.isEmpty())
+            QSKIP("PRISMSYNC_TEST_HTTP_URL/DIR not set");
+        QTemporaryDir cloudDir, aDir, bDir;
+        const QString cloudRoot = cloudDir.path() + "/PrismSync";
+        auto backend = std::make_shared<LocalFolderBackend>(cloudRoot);
+        QVERIFY(backend->connect().ok());
+        const QString A = aDir.path(), B = bDir.path();
+        const QByteArray jar = "linked mod " + QByteArray::number(QDateTime::currentMSecsSinceEpoch());
+        writeFile(dir + "/linked.jar", jar);
+        writeFile(A + "/mmc-pack.json", "{}");
+        writeFile(A + "/.minecraft/mods/linked.jar", jar);
+        writeFile(A + "/.minecraft/mods/.index/linked.pw.toml", pwToml("linked.jar", jar, base + "/linked.jar").toUtf8());
+        writeFile(A + "/.minecraft/mods/handmade.jar", "not on any site");
+        SyncEngine engA(backend, { "devA", "Desktop" }, 2);
+        SyncEngine engB(backend, { "devB", "Laptop" }, 2);
+        auto ca = ctxFor(A);
+        auto cb = ctxFor(B);
+        QVERIFY(engA.sync(ca).ok());
+        QVERIFY(!QFileInfo::exists(cloudRoot + "/" + BlobStore::pathFor(shaOf(jar))));  // only the link is stored
+        QVERIFY(QFileInfo::exists(cloudRoot + "/" + BlobStore::pathFor(shaOf("not on any site"))));
+        auto r = engB.sync(cb);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(readFile(B + "/.minecraft/mods/linked.jar"), jar);
+        QCOMPARE(readFile(B + "/.minecraft/mods/handmade.jar"), QByteArray("not on any site"));
+        QVERIFY(QFileInfo::exists(B + "/.minecraft/mods/.index/linked.pw.toml"));
     }
 
     void pushPullTwoCopies()

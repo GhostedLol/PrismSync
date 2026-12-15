@@ -84,6 +84,19 @@ QMap<QString, FileEntry> SyncPlanner::filterToSelection(const QMap<QString, File
             out.insert(it.key(), e);
             continue;
         }
+        // Caches are recognised by path, so entries that older versions stored as
+        // worlds or extra folders drop out the same way (without being deleted anywhere).
+        {
+            const QString gameRel = e.path.startsWith(gameDir + "/") ? e.path.mid(gameDir.size() + 1) : e.path;
+            if (e.category == Category::Caches || !Cache::of(gameRel).isEmpty()) {
+                if (CategoryRules::cacheSelected(gameRel, sel)) {
+                    FileEntry c = e;
+                    c.category = Category::Caches;
+                    out.insert(it.key(), c);
+                }
+                continue;
+            }
+        }
         if (!sel.categories.contains(e.category))
             continue;
         if (e.category == Category::Saves && !sel.worlds.isEmpty()) {
